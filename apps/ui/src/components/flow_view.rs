@@ -24,16 +24,16 @@ use crate::state::{self, use_subscriptions};
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_name = ResizeObserver)]
-    type JsResizeObserver;
+    pub(crate) type JsResizeObserver;
 
     #[wasm_bindgen(constructor)]
-    fn new(callback: &js_sys::Function) -> JsResizeObserver;
+    pub(crate) fn new(callback: &js_sys::Function) -> JsResizeObserver;
 
     #[wasm_bindgen(method, js_name = observe)]
-    fn observe(this: &JsResizeObserver, target: &web_sys::Element);
+    pub(crate) fn observe(this: &JsResizeObserver, target: &web_sys::Element);
 
     #[wasm_bindgen(method, js_name = disconnect)]
-    fn disconnect(this: &JsResizeObserver);
+    pub(crate) fn disconnect(this: &JsResizeObserver);
 }
 
 struct ResizeWatch {

@@ -9,6 +9,7 @@ use legate_core::{
     ProposalStatus, ProposedJob, ProviderId, is_provider_id, plan_of,
 };
 use wasm_bindgen::JsCast;
+use wasm_bindgen::closure::Closure;
 
 use super::bot_avatar::{BotAvatar, BotName, BotState, FieldSelect, SelectOption, error_text};
 use super::lead_plan::LeadPlan;
@@ -183,6 +184,9 @@ pub fn LeadChat(
         let _ = stamp_sig();
         scroll_bottom("lead-log");
     });
+    // Installed when the log is in the page (an effect can run before it is), again whenever
+    // the log is mounted anew.
+    let keeper = use_hook(|| Rc::new(RefCell::new(None::<LogKeeper>)));
     let mut search_target = store.lead_search_target;
     use_effect(move || {
         let _ = stamp_sig();
@@ -390,6 +394,10 @@ pub fn LeadChat(
                 p { id: "lead-plan-error", class: "error-text", role: "alert", "{message}" }
             }
             div { id: "lead-log", class: "lead-log", role: "log", aria_live: "polite",
+                onmounted: {
+                    let keeper = keeper.clone();
+                    move |_| *keeper.borrow_mut() = keep_log_place("lead-log")
+                },
                 if shown.is_empty() {
                     div { class: "empty",
                         RayBurst {}
@@ -1169,6 +1177,124 @@ fn scroll_bottom(id: &str) {
         return;
     };
     element.set_scroll_top(element.scroll_height());
+}
+
+/// Where the reader is in the Lead log: at the end, or with `anchor` (the first message in
+/// view) `offset` px below the log's top edge.
+struct LogPlace {
+    pinned: Cell<bool>,
+    size: Cell<(i32, i32)>,
+    anchor: RefCell<Option<(web_sys::Element, f64)>>,
+}
+
+/// Keeps the Lead log's place when its box changes size. Dragging the window across monitors
+/// with different scaling resizes the page many times a second, a panel moves to a dock, the
+/// window is resized: each reflow moved the text under the reader. Now a log at its end stays
+/// at its end, and one scrolled back keeps the same message at the same height.
+///
+/// Two triggers put the reader back: the window's own resize event, which arrives while a
+/// window is still being dragged, and a resize observer on the log for changes that are not
+/// the window's (a panel moved or resized). The observer alone only ran once the drag ended.
+struct LogKeeper {
+    log: web_sys::Element,
+    observer: super::flow_view::JsResizeObserver,
+    on_resize: Closure<dyn FnMut()>,
+    on_scroll: Closure<dyn FnMut()>,
+}
+
+impl Drop for LogKeeper {
+    fn drop(&mut self) {
+        self.observer.disconnect();
+        let _ = self
+            .log
+            .remove_event_listener_with_callback("scroll", self.on_scroll.as_ref().unchecked_ref());
+        if let Some(window) = web_sys::window() {
+            let _ = window.remove_event_listener_with_callback(
+                "resize",
+                self.on_resize.as_ref().unchecked_ref(),
+            );
+        }
+    }
+}
+
+fn log_size(log: &web_sys::Element) -> (i32, i32) {
+    (log.client_width(), log.client_height())
+}
+
+/// Notes where the reader is after a scroll. A scroll the browser made while the box was
+/// changing size (it clamps the position) is not the reader's, so it is skipped until the
+/// resize has been handled.
+fn note_place(log: &web_sys::Element, place: &LogPlace) {
+    if log_size(log) != place.size.get() {
+        return;
+    }
+    let pinned = crate::logic::log_place::at_end(
+        f64::from(log.scroll_top()),
+        f64::from(log.scroll_height()),
+        f64::from(log.client_height()),
+    );
+    place.pinned.set(pinned);
+    if pinned {
+        *place.anchor.borrow_mut() = None;
+        return;
+    }
+    let top = log.get_bounding_client_rect().top();
+    let anchor = std::iter::successors(log.first_element_child(), |child| {
+        child.next_element_sibling()
+    })
+    .find(|child| child.get_bounding_client_rect().bottom() > top)
+    .map(|child| {
+        let offset = child.get_bounding_client_rect().top() - top;
+        (child, offset)
+    });
+    *place.anchor.borrow_mut() = anchor;
+}
+
+/// Puts the reader back after the log's box changed size.
+fn restore_place(log: &web_sys::Element, place: &LogPlace) {
+    place.size.set(log_size(log));
+    if place.pinned.get() {
+        log.set_scroll_top(log.scroll_height());
+        return;
+    }
+    if let Some((anchor, offset)) = place.anchor.borrow().as_ref()
+        && anchor.is_connected()
+    {
+        let now = anchor.get_bounding_client_rect().top() - log.get_bounding_client_rect().top();
+        log.set_scroll_top(log.scroll_top() + (now - offset).round() as i32);
+    }
+}
+
+fn keep_log_place(id: &str) -> Option<LogKeeper> {
+    let log = web_sys::window()?.document()?.get_element_by_id(id)?;
+    let place = Rc::new(LogPlace {
+        pinned: Cell::new(true),
+        size: Cell::new(log_size(&log)),
+        anchor: RefCell::new(None),
+    });
+    let on_scroll = {
+        let log = log.clone();
+        let place = place.clone();
+        Closure::wrap(Box::new(move || note_place(&log, &place)) as Box<dyn FnMut()>)
+    };
+    let on_resize = {
+        let log = log.clone();
+        let place = place.clone();
+        Closure::wrap(Box::new(move || restore_place(&log, &place)) as Box<dyn FnMut()>)
+    };
+    log.add_event_listener_with_callback("scroll", on_scroll.as_ref().unchecked_ref())
+        .ok()?;
+    web_sys::window()?
+        .add_event_listener_with_callback("resize", on_resize.as_ref().unchecked_ref())
+        .ok()?;
+    let observer = super::flow_view::JsResizeObserver::new(on_resize.as_ref().unchecked_ref());
+    observer.observe(&log);
+    Some(LogKeeper {
+        log,
+        observer,
+        on_resize,
+        on_scroll,
+    })
 }
 
 fn element_rect(id: &str) -> Option<web_sys::DomRect> {

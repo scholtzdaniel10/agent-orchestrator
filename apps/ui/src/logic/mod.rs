@@ -11,6 +11,7 @@ pub mod history_format;
 pub mod job_steps;
 pub mod layout;
 pub mod layout_presets;
+pub mod log_place;
 pub mod new_task;
 pub mod rich_text;
 pub mod setup_seen;
