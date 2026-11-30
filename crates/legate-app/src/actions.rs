@@ -1362,6 +1362,18 @@ impl World {
             if let Some(reason) = self.chat_sync.busy_elsewhere(&chat.id) {
                 return fail(reason);
             }
+            // A long chat from another app costs a full re-read per send (see `LargeChats`).
+            if self.settings.borrow().prefs().large_chats == legate_core::LargeChats::Readonly
+                && self
+                    .chat_sync
+                    .mirrored_context(&chat.id)
+                    .is_some_and(|tokens| tokens >= legate_core::LARGE_CHAT_TOKENS)
+            {
+                return fail(
+                    "Large chats from other apps are read-only in Legate (Settings, General). \
+                     Open it in its own app, or start a new chat here.",
+                );
+            }
             self.chat_sync.note_legate_turn(&chat.id);
         }
         Box::pin(async move {
@@ -1539,6 +1551,7 @@ impl World {
                 {
                     chat.in_claude_app =
                         self.chat_sync.held_by_claude_app(&chat.id).then_some(true);
+                    chat.context_tokens = self.chat_sync.mirrored_context(&chat.id);
                 }
                 ready(Ok(chats))
             }

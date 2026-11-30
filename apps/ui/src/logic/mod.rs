@@ -9,6 +9,7 @@ pub mod file_tree;
 pub mod flow_events;
 pub mod history_format;
 pub mod job_steps;
+pub mod large_chat;
 pub mod layout;
 pub mod layout_presets;
 pub mod log_place;

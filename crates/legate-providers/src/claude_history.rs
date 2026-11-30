@@ -111,9 +111,9 @@ pub fn session_file(root: &Path, cwd: &str, id: &str) -> PathBuf {
         .join(format!("{id}.jsonl"))
 }
 
-/// The program that wrote the session's newest record (`claude-desktop`, `cli`, `sdk-cli`).
-/// Reads from the end of the file, a growing tail at a time, since sessions run to tens of MB.
-pub fn last_entrypoint(path: &Path) -> Option<String> {
+/// The newest record in a session file for which `pick` returns something. Reads from the end
+/// of the file, a growing tail at a time, since sessions run to tens of MB.
+fn newest_record<T>(path: &Path, pick: impl Fn(&Value) -> Option<T>) -> Option<T> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path).ok()?;
     let size = file.metadata().ok()?.len();
@@ -133,13 +133,37 @@ pub fn last_entrypoint(path: &Path) -> Option<String> {
             .find_map(|line| {
                 serde_json::from_str::<Value>(line)
                     .ok()
-                    .and_then(|record| string(&record, "entrypoint"))
+                    .and_then(|record| pick(&record))
             });
         if found.is_some() || start == 0 {
             return found;
         }
         span = span.saturating_mul(4);
     }
+}
+
+/// The program that wrote the session's newest record (`claude-desktop`, `cli`, `sdk-cli`).
+pub fn last_entrypoint(path: &Path) -> Option<String> {
+    newest_record(path, |record| string(record, "entrypoint"))
+}
+
+/// The tokens the session's conversation carries now: everything its newest reply was given
+/// (fresh input, plus what was written to and read from the prompt cache). A run that resumes
+/// the session from another program re-reads about this much.
+pub fn context_tokens(path: &Path) -> Option<u64> {
+    newest_record(path, |record| {
+        if record.get("type").and_then(Value::as_str) != Some("assistant")
+            || record.get("isSidechain").and_then(Value::as_bool) == Some(true)
+        {
+            return None;
+        }
+        let usage = record.get("message")?.get("usage")?;
+        let part = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
+        let total = part("input_tokens")
+            + part("cache_creation_input_tokens")
+            + part("cache_read_input_tokens");
+        (total > 0).then_some(total)
+    })
 }
 
 /// Whether the Claude app is the one carrying this session on. The app shows only turns it ran
@@ -661,6 +685,31 @@ not json
         assert!(held_by_claude_app(&long));
 
         assert!(!held_by_claude_app(&dir.join("missing.jsonl")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_newest_reply_says_how_big_the_conversation_is() {
+        let dir = std::env::temp_dir().join(format!("legate-claude-size-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let reply = |read: u64| {
+            format!(
+                r#"{{"type":"assistant","sessionId":"s","message":{{"content":[],"usage":{{"input_tokens":2,"cache_creation_input_tokens":3000,"cache_read_input_tokens":{read},"output_tokens":50}}}}}}"#
+            )
+        };
+        let path = dir.join("s.jsonl");
+        let text = [
+            reply(1_000),
+            reply(540_000),
+            r#"{"type":"user","sessionId":"s","message":{"content":"next"}}"#.to_string(),
+            r#"{"type":"assistant","isSidechain":true,"message":{"usage":{"input_tokens":9}}}"#
+                .to_string(),
+        ]
+        .join("\n");
+        std::fs::write(&path, text).unwrap();
+        assert_eq!(context_tokens(&path), Some(543_002));
+        assert_eq!(context_tokens(&dir.join("missing.jsonl")), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

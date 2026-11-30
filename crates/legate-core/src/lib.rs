@@ -28,11 +28,11 @@ pub use settings::{DEFAULT_UI_SCALE, Settings, SettingsError, UI_SCALES, is_vali
 pub use types::{
     AgentEvent, AppInfo, ApprovalStatus, BridgeInfo, ChangeSet, ChangedFile, CursorModels,
     DEFAULT_LOCAL_MODEL, DEFAULT_LOCAL_NUM_CTX, DEFAULT_LOCAL_URL, FileEdit, GROK_DEFAULT_MODEL,
-    GithubRepo, JobAccess, JobRules, JobType, LOCAL_NUM_CTX_MAX, LOCAL_NUM_CTX_MIN, LeadApproval,
-    LeadChat, LeadMessage, LeadMessageKind, LeadMode, LeadProposal, LeadRole, LeadStatus,
-    MemoryStatus, ModelOption, PROVIDERS, PaceRules, PlanAllowance, Prefs, ProjectEntry,
-    ProjectInfo, ProjectWorktree, ProposalStatus, ProposedJob, ProviderId, RouterRules, RunOptions,
-    SetupState, StepPhase, StepTool, TerminalInfo, TerminalProvider, TerminalStatus, UsageShows,
-    UsageWindow, VersionStatus, access_of, is_job_access, is_job_type, is_provider_id,
-    needs_usage_credits, plan_of, version_text,
+    GithubRepo, JobAccess, JobRules, JobType, LARGE_CHAT_TOKENS, LOCAL_NUM_CTX_MAX,
+    LOCAL_NUM_CTX_MIN, LargeChats, LeadApproval, LeadChat, LeadMessage, LeadMessageKind, LeadMode,
+    LeadProposal, LeadRole, LeadStatus, MemoryStatus, ModelOption, PROVIDERS, PaceRules,
+    PlanAllowance, Prefs, ProjectEntry, ProjectInfo, ProjectWorktree, ProposalStatus, ProposedJob,
+    ProviderId, RouterRules, RunOptions, SetupState, StepPhase, StepTool, TerminalInfo,
+    TerminalProvider, TerminalStatus, UsageShows, UsageWindow, VersionStatus, access_of,
+    is_job_access, is_job_type, is_provider_id, needs_usage_credits, plan_of, version_text,
 };

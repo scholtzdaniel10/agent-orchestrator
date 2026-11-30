@@ -1298,6 +1298,14 @@ textarea {
   cursor: pointer;
 }
 
+/* The "send anyway?" choice for a large chat from another app sits in a row. */
+.lead-app-note-side.lead-large-actions {
+  flex-direction: row;
+  align-items: center;
+  align-self: center;
+  gap: var(--space-6);
+}
+
 .lead-app-note-close:hover {
   background: var(--raised);
   color: var(--text);

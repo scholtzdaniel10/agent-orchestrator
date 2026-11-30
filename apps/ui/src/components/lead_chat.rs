@@ -205,6 +205,22 @@ pub fn LeadChat(
     // The open chat's session is the Claude app's, which never shows turns sent from here. Once
     // dismissed, the note stays away in every chat.
     let mut app_note_hidden = use_signal(app_note_dismissed);
+    // A long chat from another app: its size, whether the person already said yes to sending
+    // in it (this window, this chat), and whether the "send anyway?" question is up.
+    let open_chat = store.chats.read().iter().find(|chat| chat.active).cloned();
+    let large_tokens = open_chat.as_ref().and_then(|chat| chat.context_tokens);
+    let mut large_confirmed = use_signal(|| None::<String>);
+    let mut large_asking = use_signal(|| false);
+    let large_gate = crate::logic::large_chat::gate(
+        large_tokens,
+        store.prefs.read().large_chats,
+        open_chat
+            .as_ref()
+            .is_some_and(|chat| large_confirmed.read().as_deref() == Some(chat.id.as_str())),
+    );
+    let large_size = large_tokens
+        .map(crate::logic::large_chat::tokens_phrase)
+        .unwrap_or_default();
     let in_app_chat = store
         .chats
         .read()
@@ -227,8 +243,10 @@ pub fn LeadChat(
         None => !list.iter().any(|plan| plan.available),
         Some(id) => !plan_available(Some(list), id),
     });
+    let read_only = large_gate == crate::logic::large_chat::Gate::ReadOnly;
     let send_disabled =
-        (draft_empty && attached.read().is_empty()) || lead_streaming || no_plan_ready;
+        (draft_empty && attached.read().is_empty()) || lead_streaming || no_plan_ready || read_only;
+    let needs_confirm = large_gate == crate::logic::large_chat::Gate::Confirm;
     let show_models = store.prefs.read().cursor_models;
     let model_state = lead_model.read().clone();
     let model_shown = choice() != "auto"
@@ -432,6 +450,48 @@ pub fn LeadChat(
                     }
                 }
             }
+            if read_only {
+                div { class: "lead-app-note lead-large-note", role: "note",
+                    p { class: "hint",
+                        "This chat carries about {large_size}. Large chats from other apps are read-only here (Settings, General). Open it in its own app, or start a new chat."
+                    }
+                }
+            } else if needs_confirm {
+                div { class: "lead-app-note lead-large-note", role: "note",
+                    p { class: "hint",
+                        if large_asking() {
+                            "Send anyway? Claude will re-read all {large_size} of this chat, about as much as dozens of ordinary turns."
+                        } else {
+                            "This chat carries about {large_size}. A message sent from here makes Claude re-read all of it, about as much as dozens of ordinary turns. Replies within a few minutes are cheap."
+                        }
+                    }
+                    if large_asking() {
+                        div { class: "lead-app-note-side lead-large-actions",
+                            button {
+                                class: "btn btn-primary btn-compact",
+                                r#type: "button",
+                                onclick: {
+                                    let sending = sending.clone();
+                                    let send_ticket = send_ticket.clone();
+                                    let chat_id = open_chat.as_ref().map(|chat| chat.id.clone());
+                                    move |_| {
+                                        large_confirmed.set(chat_id.clone());
+                                        large_asking.set(false);
+                                        launch_send(store, draft, attached, send_error, live, sending.clone(), send_ticket.clone(), lead_streaming);
+                                    }
+                                },
+                                "Send"
+                            }
+                            button {
+                                class: "btn btn-quiet btn-compact",
+                                r#type: "button",
+                                onclick: move |_| large_asking.set(false),
+                                "Cancel"
+                            }
+                        }
+                    }
+                }
+            }
             if let Some(app_chat) = in_app_chat.filter(|_| !app_note_hidden()) {
                 div { class: "lead-app-note", role: "note",
                     p { class: "hint",
@@ -475,7 +535,7 @@ pub fn LeadChat(
                     let send_ticket = send_ticket.clone();
                     move |event| {
                         event.prevent_default();
-                        launch_send(store, draft, attached, send_error, live, sending.clone(), send_ticket.clone(), lead_streaming);
+                        if needs_confirm { large_asking.set(true); } else { launch_send(store, draft, attached, send_error, live, sending.clone(), send_ticket.clone(), lead_streaming); }
                     }
                 },
                 label { r#for: "lead-input",
@@ -524,6 +584,7 @@ pub fn LeadChat(
                     }
                     textarea {
                         id: "lead-input",
+                        disabled: read_only,
                         onpaste: move |event| {
                             // Pictures in the clipboard (a screenshot, a copied image) are
                             // attached; text pastes as usual.
@@ -553,7 +614,7 @@ pub fn LeadChat(
                             move |event| {
                                 if event.key() == Key::Enter && event.modifiers().contains(Modifiers::CONTROL) {
                                     event.prevent_default();
-                                    launch_send(store, draft, attached, send_error, live, sending.clone(), send_ticket.clone(), lead_streaming);
+                                    if needs_confirm { large_asking.set(true); } else { launch_send(store, draft, attached, send_error, live, sending.clone(), send_ticket.clone(), lead_streaming); }
                                 }
                             }
                         },

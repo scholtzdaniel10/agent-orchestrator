@@ -143,6 +143,7 @@ fn default_prefs() -> Prefs {
         usage_shows: UsageShows::Left,
         lead_mode: LeadMode::Manual,
         cursor_models: CursorModels::Own,
+        large_chats: legate_core::LargeChats::Ask,
         usage_check: true,
         off_plans: Vec::new(),
         local_url: legate_core::DEFAULT_LOCAL_URL.into(),

@@ -230,6 +230,20 @@ pub fn SettingsPage(
                                     }
                                 }
                             }
+                            if id == "general" || needle_hits(&needle, "Large chats from other apps", "claude app tokens cost read-only ask") {
+                                Row { label: "Large chats from other apps".to_string(), help: "A message sent from Legate makes Claude re-read the whole chat, which costs a lot for long ones.".to_string(),
+                                    FieldSelect {
+                                        class: "settings-select".to_string(),
+                                        aria_label: "Large chats from other apps".to_string(),
+                                        value: if prefs.large_chats == legate_core::LargeChats::Readonly { "readonly".to_string() } else { "ask".to_string() },
+                                        options: vec![SelectOption::new("ask", "Ask before sending"), SelectOption::new("readonly", "Read-only")],
+                                        on_change: Callback::new(move |value: String| {
+                                            let value = if value == "readonly" { "readonly" } else { "ask" };
+                                            save_pref(json!({ "largeChats": value }));
+                                        }),
+                                    }
+                                }
+                            }
                             if id == "general" || needle_hits(&needle, "Look", "theme dark light") {
                                 Row { label: "Look".to_string(), help: "System follows the computer.".to_string(),
                                     FieldSelect {

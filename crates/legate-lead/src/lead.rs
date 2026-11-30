@@ -732,6 +732,7 @@ impl Lead {
                 cursor_session: cursor_session.then_some(true),
                 // Filled in by the app, which can read the session files.
                 in_claude_app: None,
+                context_tokens: None,
             });
         }
         Ok(out)

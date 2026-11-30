@@ -189,6 +189,22 @@ impl ChatSync {
         claude_history::held_by_claude_app(&claude_history::session_file(root, &cwd, session))
     }
 
+    /// For a chat mirrored from another app's Claude session: the tokens that conversation
+    /// carries, which a send from Legate re-reads. `None` for Legate's own chats.
+    pub fn mirrored_context(&self, chat_id: &str) -> Option<u64> {
+        let row = self.store.chat(chat_id).ok().flatten()?;
+        row.source.as_ref()?;
+        if row.direct.as_deref() != Some("claude")
+            || row.session_provider.as_deref() != Some("claude")
+        {
+            return None;
+        }
+        let session = row.session_id.as_deref()?;
+        let root = self.roots.claude.as_ref()?;
+        let cwd = row.cwd.clone().unwrap_or_else(|| row.project.clone());
+        claude_history::context_tokens(&claude_history::session_file(root, &cwd, session))
+    }
+
     /// One pass over the open project's sessions. Returns the chats it changed.
     pub async fn tick(&self) -> Vec<String> {
         let project = self.project.borrow().clone();
