@@ -3836,6 +3836,7 @@ version = "0.2.0-rc.5"
 dependencies = [
  "async-trait",
  "axum",
+ "base64 0.22.1",
  "legate-bridge",
  "legate-core",
  "legate-git",

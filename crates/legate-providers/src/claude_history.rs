@@ -231,8 +231,17 @@ pub fn parse_session(text: &str, fallback_id: &str) -> Option<ClaudeSession> {
                 if let Some(done) = turn.take() {
                     messages.push(done.into_message());
                 }
-                if first_prompt.is_none() {
+                // Images Legate attached travel as lines in the prompt; show them as images.
+                let (text, images) = legate_core::images::split_attached_images(&text);
+                if first_prompt.is_none() && !text.trim().is_empty() {
                     first_prompt = Some(text.clone());
+                }
+                let mut extra = BTreeMap::new();
+                if !images.is_empty() {
+                    extra.insert(
+                        legate_core::images::IMAGES_KEY.to_string(),
+                        legate_core::images::images_value(&images),
+                    );
                 }
                 messages.push(LeadMessage {
                     id: string(&record, "uuid").unwrap_or_else(|| format!("u{}", messages.len())),
@@ -243,7 +252,7 @@ pub fn parse_session(text: &str, fallback_id: &str) -> Option<ClaudeSession> {
                     status: LeadStatus::Done,
                     kind: None,
                     proposal: None,
-                    extra: BTreeMap::new(),
+                    extra,
                 });
             }
             "assistant" => {
@@ -296,7 +305,9 @@ pub fn parse_session(text: &str, fallback_id: &str) -> Option<ClaudeSession> {
     if let Some(done) = turn.take() {
         messages.push(done.into_message());
     }
-    messages.retain(|message| !message.text.is_empty());
+    messages.retain(|message| {
+        !message.text.is_empty() || message.extra.contains_key(legate_core::images::IMAGES_KEY)
+    });
     let id = id.unwrap_or_else(|| fallback_id.to_string());
     if id.is_empty() {
         return None;

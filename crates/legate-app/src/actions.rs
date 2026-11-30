@@ -1335,9 +1335,23 @@ impl World {
     }
 
     pub fn send_lead(&self, text: String) -> Task<LeadMessage> {
-        if text.is_empty() {
+        self.send_lead_with_images(text, Vec::new())
+    }
+
+    /// Sends a Lead message with images from the window, saved first as attachments.
+    pub fn send_lead_with_images(
+        &self,
+        text: String,
+        images: Vec<crate::attachments::ImageUpload>,
+    ) -> Task<LeadMessage> {
+        if text.is_empty() && images.is_empty() {
             return fail("empty message");
         }
+        let images =
+            match crate::attachments::save(&crate::attachments::folder(&self.data_dir), &images) {
+                Ok(paths) => paths,
+                Err(reason) => return fail(reason),
+            };
         let lead = self.current_lead();
         if let Some(chat) = lead.chats().ok().and_then(|chats| {
             chats.into_iter().find(|chat| {
@@ -1350,7 +1364,20 @@ impl World {
             }
             self.chat_sync.note_legate_turn(&chat.id);
         }
-        Box::pin(async move { lead.send(&text).await.map_err(lead_err) })
+        Box::pin(async move {
+            lead.send_with_images(&text, &images)
+                .await
+                .map_err(lead_err)
+        })
+    }
+
+    /// An attached image as a `data:` URL, for the chat to show. Only Legate's attachments.
+    pub fn read_attachment(&self, path: String) -> Task<String> {
+        match crate::attachments::read_data_url(&crate::attachments::folder(&self.data_dir), &path)
+        {
+            Ok(url) => ready(Ok(url)),
+            Err(reason) => fail(reason),
+        }
     }
 
     /// Opens a direct chat's session as an interactive terminal (`cursor-agent --resume`,

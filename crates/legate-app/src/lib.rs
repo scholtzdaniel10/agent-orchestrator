@@ -9,6 +9,7 @@
 //! the Tauri shell. Opening OS windows, folder dialogs, and `shell.openPath` do not.
 
 mod actions;
+mod attachments;
 mod chat_sync;
 mod debounce;
 mod error;
@@ -23,6 +24,7 @@ mod watchdog;
 mod windows;
 mod wire;
 
+pub use attachments::ImageUpload;
 pub use debounce::{CHANGE_FALLBACK_MS, CHANGE_MIN_GAP_MS, CHANGE_QUIET_MS, ChangeRefresh, Timers};
 pub use error::AppError;
 pub use event::AppEvent;

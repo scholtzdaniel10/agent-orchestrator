@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use dioxus::html::{Key, Modifiers};
 use dioxus::prelude::*;
+use dioxus::web::WebEventExt;
 use legate_core::{
     ApprovalStatus, CursorModels, JobAccess, JobRecord, JobStatus, LeadApproval, LeadMessage,
     LeadMessageKind, LeadMode, LeadRole, LeadStatus, ModelOption, PROVIDERS, PlanStatus,
@@ -44,6 +45,9 @@ pub fn LeadChat(
     });
     let mut draft_project = use_signal(|| project.clone());
     let mut send_error = use_signal(|| None::<String>);
+    // Images picked for the next message (pasted, dropped or chosen), shown above the box.
+    let mut attached = use_signal(Vec::<api::Attached>::new);
+    let mut drop_hover = use_signal(|| false);
     let mut stopping = use_signal(|| false);
     let mut choice = use_signal(|| "auto".to_string());
     let mut plan_error = use_signal(|| None::<String>);
@@ -198,7 +202,9 @@ pub fn LeadChat(
     });
 
     let direct = mode_live();
-    // The open chat's session is the Claude app's, which never shows turns sent from here.
+    // The open chat's session is the Claude app's, which never shows turns sent from here. Once
+    // dismissed, the note stays away in every chat.
+    let mut app_note_hidden = use_signal(app_note_dismissed);
     let in_app_chat = store
         .chats
         .read()
@@ -221,7 +227,8 @@ pub fn LeadChat(
         None => !list.iter().any(|plan| plan.available),
         Some(id) => !plan_available(Some(list), id),
     });
-    let send_disabled = draft_empty || lead_streaming || no_plan_ready;
+    let send_disabled =
+        (draft_empty && attached.read().is_empty()) || lead_streaming || no_plan_ready;
     let show_models = store.prefs.read().cursor_models;
     let model_state = lead_model.read().clone();
     let model_shown = choice() != "auto"
@@ -425,23 +432,36 @@ pub fn LeadChat(
                     }
                 }
             }
-            if let Some(app_chat) = in_app_chat {
+            if let Some(app_chat) = in_app_chat.filter(|_| !app_note_hidden()) {
                 div { class: "lead-app-note", role: "note",
                     p { class: "hint",
                         "The Claude app won't show messages sent from here, but replies here see everything said in the app."
                     }
-                    button {
-                        class: "btn btn-quiet btn-compact",
-                        r#type: "button",
-                        onclick: move |_| {
-                            let id = app_chat.clone();
-                            spawn(async move {
-                                if let Err(error) = api::open_chat_in_claude_app(&id).await {
-                                    send_error.set(Some(error));
-                                }
-                            });
-                        },
-                        "Open in Claude app"
+                    div { class: "lead-app-note-side",
+                        button {
+                            class: "lead-app-note-close",
+                            r#type: "button",
+                            aria_label: "Dismiss this note",
+                            title: "Dismiss. It won't show again.",
+                            onclick: move |_| {
+                                hide_app_note();
+                                app_note_hidden.set(true);
+                            },
+                            "×"
+                        }
+                        button {
+                            class: "btn btn-quiet btn-compact",
+                            r#type: "button",
+                            onclick: move |_| {
+                                let id = app_chat.clone();
+                                spawn(async move {
+                                    if let Err(error) = api::open_chat_in_claude_app(&id).await {
+                                        send_error.set(Some(error));
+                                    }
+                                });
+                            },
+                            "Open in Claude app"
+                        }
                     }
                 }
             }
@@ -455,15 +475,68 @@ pub fn LeadChat(
                     let send_ticket = send_ticket.clone();
                     move |event| {
                         event.prevent_default();
-                        launch_send(store, draft, send_error, live, sending.clone(), send_ticket.clone(), lead_streaming);
+                        launch_send(store, draft, attached, send_error, live, sending.clone(), send_ticket.clone(), lead_streaming);
                     }
                 },
                 label { r#for: "lead-input",
                     if direct.is_none() { "Message to the lead" } else { "Message to {direct_name}" }
                 }
-                div { class: "composer-box",
+                div {
+                    class: if drop_hover() { "composer-box is-dropping" } else { "composer-box" },
+                    ondragover: move |event| {
+                        event.prevent_default();
+                        if !drop_hover() {
+                            drop_hover.set(true);
+                        }
+                    },
+                    ondragleave: move |_| drop_hover.set(false),
+                    ondrop: move |event| {
+                        event.prevent_default();
+                        drop_hover.set(false);
+                        let files = event
+                            .try_as_web_event()
+                            .and_then(|drag| drag.data_transfer())
+                            .and_then(|data| data.files());
+                        take_images(files, attached, send_error);
+                    },
+                    if !attached.read().is_empty() {
+                        div { class: "composer-images", aria_label: "Images to send",
+                            for (index, image) in attached.read().iter().cloned().enumerate() {
+                                div { class: "composer-image", key: "{index}-{image.name}",
+                                    img { src: "{image.data}", alt: "{image.name}" }
+                                    button {
+                                        class: "composer-image-remove",
+                                        r#type: "button",
+                                        aria_label: "Remove {image.name}",
+                                        title: "Remove",
+                                        onclick: move |_| {
+                                            attached.with_mut(|list| {
+                                                if index < list.len() {
+                                                    list.remove(index);
+                                                }
+                                            });
+                                        },
+                                        "×"
+                                    }
+                                }
+                            }
+                        }
+                    }
                     textarea {
                         id: "lead-input",
+                        onpaste: move |event| {
+                            // Pictures in the clipboard (a screenshot, a copied image) are
+                            // attached; text pastes as usual.
+                            let files = event
+                                .try_as_web_event()
+                                .map(|event| event.unchecked_into::<web_sys::ClipboardEvent>())
+                                .and_then(|paste| paste.clipboard_data())
+                                .and_then(|data| data.files());
+                            if files.as_ref().is_some_and(|list| !image_files(list).is_empty()) {
+                                event.prevent_default();
+                                take_images(files, attached, send_error);
+                            }
+                        },
                         rows: "3",
                         value: "{draft}",
                         aria_describedby: if send_error.read().is_some() { "lead-error" } else { "" },
@@ -480,12 +553,58 @@ pub fn LeadChat(
                             move |event| {
                                 if event.key() == Key::Enter && event.modifiers().contains(Modifiers::CONTROL) {
                                     event.prevent_default();
-                                    launch_send(store, draft, send_error, live, sending.clone(), send_ticket.clone(), lead_streaming);
+                                    launch_send(store, draft, attached, send_error, live, sending.clone(), send_ticket.clone(), lead_streaming);
                                 }
                             }
                         },
                     }
                     div { class: "composer-foot",
+                        input {
+                            id: "lead-attach",
+                            class: "composer-attach-input",
+                            r#type: "file",
+                            accept: "image/png,image/jpeg,image/gif,image/webp",
+                            multiple: true,
+                            tabindex: "-1",
+                            onchange: move |event| {
+                                let input = event
+                                    .try_as_web_event()
+                                    .and_then(|event| event.target())
+                                    .and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok());
+                                if let Some(input) = input {
+                                    take_images(input.files(), attached, send_error);
+                                    // Let the same picture be chosen again later.
+                                    input.set_value("");
+                                }
+                            },
+                        }
+                        button {
+                            class: "btn btn-quiet composer-attach",
+                            r#type: "button",
+                            title: "Attach images (or paste or drop them)",
+                            aria_label: "Attach images",
+                            onclick: move |_| {
+                                if let Some(input) = web_sys::window()
+                                    .and_then(|window| window.document())
+                                    .and_then(|document| document.get_element_by_id("lead-attach"))
+                                    .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+                                {
+                                    input.click();
+                                }
+                            },
+                            svg {
+                                width: "14",
+                                height: "14",
+                                view_box: "0 0 16 16",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "1.4",
+                                "aria-hidden": "true",
+                                rect { x: "1.5", y: "2.5", width: "13", height: "11", rx: "1.5" }
+                                circle { cx: "5.5", cy: "6", r: "1.3" }
+                                path { d: "M2 12l4-4 3 3 2-2 3 3" }
+                            }
+                        }
                         span { class: "composer-hint", "Ctrl+Enter to send" }
                         if can_stop {
                             button {
@@ -639,9 +758,11 @@ impl Clone for LeadModels {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn launch_send(
     store: state::Store,
     mut draft: Signal<String>,
+    mut attached: Signal<Vec<api::Attached>>,
     mut send_error: Signal<Option<String>>,
     mut live: Signal<Vec<LeadMessage>>,
     sending: Rc<Cell<bool>>,
@@ -656,17 +777,23 @@ fn launch_send(
         .as_ref()
         .map(|p| p.path.clone())
         .unwrap_or_default();
-    if *store.project_switching.read() || text.trim().is_empty() || streaming || sending.get() {
+    let images = attached();
+    if *store.project_switching.read()
+        || (text.trim().is_empty() && images.is_empty())
+        || streaming
+        || sending.get()
+    {
         return;
     }
     sending.set(true);
     let ticket = send_ticket.get().wrapping_add(1);
     send_ticket.set(ticket);
     draft.set(String::new());
+    attached.set(Vec::new());
     crate::logic::project_workspace::write(&project, "draft", &String::new());
     send_error.set(None);
     spawn(async move {
-        let result = api::send_lead(&text).await;
+        let result = api::send_lead(&text, &images).await;
         if result.is_err() {
             let current = crate::logic::project_workspace::read::<String>(&project, "draft")
                 .unwrap_or_default();
@@ -687,6 +814,9 @@ fn launch_send(
                 let restored =
                     crate::logic::project_workspace::restore_failed_draft(&draft(), &text);
                 draft.set(restored);
+                if attached.peek().is_empty() {
+                    attached.set(images);
+                }
                 send_error.set(Some(error_text(&err)));
             }
         }
@@ -828,6 +958,21 @@ fn message_row(
             .as_ref()
             .is_some_and(|item| item.status == ProposalStatus::Dismissed);
     let message_id = message.id.clone();
+    let images = message
+        .extra
+        .get(legate_core::images::IMAGES_KEY)
+        .and_then(|value| value.as_array())
+        .map(|list| {
+            list.iter()
+                .filter_map(|path| path.as_str().map(str::to_string))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let activity = message
+        .extra
+        .get("activity")
+        .and_then(|value| value.as_str())
+        .map(str::to_string);
     let approvals = message.approvals();
     let live = message.status == LeadStatus::Streaming;
     let problem = action_error
@@ -841,6 +986,13 @@ fn message_row(
             div { class: "{msg_class}",
                 span { class: "lead-meta",
                     if is_user { "You" } else { {meta_line(&meta)} }
+                }
+                if !images.is_empty() {
+                    div { class: "lead-images",
+                        for path in images.iter().cloned() {
+                            AttachedImage { key: "{path}", path }
+                        }
+                    }
                 }
                 div { class: "lead-body",
                     if is_user {
@@ -856,6 +1008,9 @@ fn message_row(
                     } else {
                         RichText { text: text.clone() }
                     }
+                }
+                if live && !is_user {
+                    LeadProgress { key: "progress-{message_id}", activity: activity.clone() }
                 }
                 for approval in approvals {
                     {approval_card(&message_id, approval, live, action_error)}
@@ -1194,6 +1349,140 @@ fn message_stamp(messages: &[LeadMessage]) -> String {
         last.text.len(),
         last.status
     )
+}
+
+/// The pictures the Lead message box takes, as the backend does.
+const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+/// The most images one message carries, and the largest one, as the backend allows.
+const MAX_ATTACHED: usize = 6;
+const MAX_IMAGE_BYTES: f64 = 10.0 * 1024.0 * 1024.0;
+
+fn image_files(list: &web_sys::FileList) -> Vec<web_sys::File> {
+    (0..list.length())
+        .filter_map(|index| list.get(index))
+        .filter(|file| IMAGE_TYPES.contains(&file.type_().as_str()))
+        .collect()
+}
+
+/// Reads the pictures among `files` and adds them to the message being written. Says why
+/// when something can't come along.
+fn take_images(
+    files: Option<web_sys::FileList>,
+    mut attached: Signal<Vec<api::Attached>>,
+    mut send_error: Signal<Option<String>>,
+) {
+    let Some(list) = files else {
+        return;
+    };
+    let images = image_files(&list);
+    if images.is_empty() {
+        if list.length() > 0 {
+            send_error.set(Some(
+                "Only PNG, JPEG, GIF and WebP pictures can be attached.".to_string(),
+            ));
+        }
+        return;
+    }
+    spawn(async move {
+        for file in images {
+            if attached.peek().len() >= MAX_ATTACHED {
+                send_error.set(Some(format!(
+                    "At most {MAX_ATTACHED} images go with one message."
+                )));
+                break;
+            }
+            let name = file.name();
+            if file.size() > MAX_IMAGE_BYTES {
+                send_error.set(Some(format!("{name} is larger than 10 MB.")));
+                continue;
+            }
+            match read_data_url(&file).await {
+                Some(data) => attached.with_mut(|list| list.push(api::Attached { name, data })),
+                None => send_error.set(Some(format!("{name} could not be read."))),
+            }
+        }
+    });
+}
+
+async fn read_data_url(file: &web_sys::File) -> Option<String> {
+    let reader = web_sys::FileReader::new().ok()?;
+    let loaded = js_sys::Promise::new(&mut |resolve, reject| {
+        reader.set_onload(Some(&resolve));
+        reader.set_onerror(Some(&reject));
+    });
+    reader.read_as_data_url(file).ok()?;
+    wasm_bindgen_futures::JsFuture::from(loaded).await.ok()?;
+    reader.result().ok()?.as_string()
+}
+
+/// Under a reply that is still coming: how long it has been running and the step it is on
+/// ("Read src/app.rs"), so a turn busy with tools does not look stuck.
+#[component]
+fn LeadProgress(activity: Option<String>) -> Element {
+    let started = use_hook(js_sys::Date::now);
+    let mut now = use_signal(js_sys::Date::now);
+    use_future(move || async move {
+        loop {
+            gloo_timers::future::TimeoutFuture::new(1_000).await;
+            now.set(js_sys::Date::now());
+        }
+    });
+    let seconds = ((now() - started) / 1000.0).max(0.0) as u64;
+    let elapsed = format!("{}:{:02}", seconds / 60, seconds % 60);
+    rsx! {
+        div { class: "lead-progress", role: "status", aria_live: "off",
+            span { class: "lead-progress-spinner", aria_hidden: "true" }
+            span { class: "lead-progress-time", "Working · {elapsed}" }
+            if let Some(step) = activity {
+                span { class: "lead-progress-step", title: "{step}", "{step}" }
+            }
+        }
+    }
+}
+
+/// An image attached to a sent message, loaded from Legate's attachments.
+#[component]
+fn AttachedImage(path: String) -> Element {
+    let shown = path.clone();
+    let url = use_resource(move || {
+        let path = shown.clone();
+        async move { api::read_attachment(&path).await }
+    });
+    let name = path
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path.as_str())
+        .to_string();
+    match url.read().as_ref() {
+        Some(Ok(src)) => rsx! {
+            img { class: "lead-image", src: "{src}", alt: "Attached image {name}", title: "{name}" }
+        },
+        Some(Err(_)) => rsx! {
+            span { class: "lead-image is-missing", title: "{path}", "Image no longer there" }
+        },
+        None => rsx! {
+            span { class: "lead-image is-loading", aria_label: "Loading image" }
+        },
+    }
+}
+
+/// Remembers, in this computer's storage, that the Claude app note was dismissed.
+const APP_NOTE_KEY: &str = "orch.claudeAppNote";
+
+fn app_note_dismissed() -> bool {
+    web_sys::window()
+        .and_then(|window| window.local_storage().ok().flatten())
+        .and_then(|storage| storage.get_item(APP_NOTE_KEY).ok().flatten())
+        .as_deref()
+        == Some("dismissed")
+}
+
+fn hide_app_note() {
+    if let Some(storage) =
+        web_sys::window().and_then(|window| window.local_storage().ok().flatten())
+    {
+        let _ = storage.set_item(APP_NOTE_KEY, "dismissed");
+    }
 }
 
 fn scroll_bottom(id: &str) {

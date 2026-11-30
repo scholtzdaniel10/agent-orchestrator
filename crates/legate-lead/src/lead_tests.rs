@@ -2600,6 +2600,38 @@ fn a_direct_chat_talks_to_the_chosen_plan() {
 }
 
 #[test]
+fn a_reply_keeps_no_step_once_its_run_ends() {
+    drive(async move {
+        let claude = Lane::new(
+            ProviderId::Claude,
+            vec![events(vec![
+                init("sess-s", None),
+                AgentEvent::Step {
+                    id: "t1".into(),
+                    phase: legate_core::StepPhase::Start,
+                    tool: legate_core::StepTool::Read,
+                    title: "Read shot.png".into(),
+                    detail: None,
+                    ok: None,
+                    edit: None,
+                },
+                result(true, "A green square.", Some("sess-s"), 1.0, 1),
+            ])],
+        );
+        with_lead(&[claude], LeadEnv::default(), |lead, _store| async move {
+            lead.reset(Some(ProviderId::Claude)).unwrap();
+            let reply = lead.send("what is in the picture").await.unwrap();
+            assert_eq!(reply.text, "A green square.");
+            assert!(
+                !reply.extra.contains_key(crate::lead::ACTIVITY_KEY),
+                "the step shown while it ran is gone"
+            );
+        })
+        .await;
+    });
+}
+
+#[test]
 fn a_direct_chat_gets_the_access_its_lead_mode_allows() {
     drive(async move {
         let claude = Lane::new(

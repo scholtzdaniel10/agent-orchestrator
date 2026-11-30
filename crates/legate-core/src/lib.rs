@@ -5,6 +5,7 @@
 
 pub mod api;
 pub mod ids;
+pub mod images;
 pub mod job;
 pub mod paths;
 pub mod rules;

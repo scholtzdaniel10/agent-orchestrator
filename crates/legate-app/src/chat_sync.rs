@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use legate_core::LeadMessage;
+use legate_core::{LeadMessage, LeadRole, LeadStatus};
 use legate_lead::Lead;
 use legate_providers::{claude_history, cursor_history};
 use legate_store::{ChatRow, Store};
@@ -302,7 +302,11 @@ impl ChatSync {
             tracing::error!("chat sync: {err}");
             return Outcome::Skipped;
         }
-        if let Err(err) = self.store.replace_messages(&row.id, &session.messages) {
+        let messages = keep_failed_turn(
+            &self.store.messages(&row.id).unwrap_or_default(),
+            &session.messages,
+        );
+        if let Err(err) = self.store.replace_messages(&row.id, &messages) {
             tracing::error!("chat sync: {err}");
             return Outcome::Skipped;
         }
@@ -399,6 +403,31 @@ fn read_session(kind: Kind, path: &Path) -> Option<External> {
 }
 
 /// A stable chat id for a mirrored session (chat ids are at most 64 characters).
+/// The session's messages, plus Legate's own failed reply when it is the chat's last word. A
+/// turn that ended in an error (a usage limit, a crash) is never written to the session file,
+/// so mirroring the file again used to drop it, and the chat looked as if nothing had come
+/// back. It is kept while the session's newest prompt is still the one it answered.
+fn keep_failed_turn(stored: &[LeadMessage], session: &[LeadMessage]) -> Vec<LeadMessage> {
+    let mut messages = session.to_vec();
+    let [.., prompt, failed] = stored else {
+        return messages;
+    };
+    let answers_newest = session
+        .iter()
+        .rev()
+        .find(|message| message.role == LeadRole::User)
+        .is_some_and(|newest| newest.text.trim() == prompt.text.trim());
+    if failed.role == LeadRole::Lead
+        && failed.status == LeadStatus::Error
+        && prompt.role == LeadRole::User
+        && answers_newest
+        && !session.iter().any(|message| message.id == failed.id)
+    {
+        messages.push(failed.clone());
+    }
+    messages
+}
+
 fn chat_id_for(provider: &str, session_id: &str) -> String {
     let id = format!("{provider}-{session_id}");
     id.chars().take(64).collect()
@@ -699,6 +728,57 @@ mod tests {
                 let _ = std::fs::remove_dir_all(&root);
             })
             .await;
+    }
+
+    #[test]
+    fn a_failed_reply_survives_mirroring_while_it_answers_the_newest_prompt() {
+        use legate_core::{LeadRole, LeadStatus};
+        let msg = |id: &str, role: LeadRole, status: LeadStatus, text: &str| LeadMessage {
+            id: id.into(),
+            role,
+            text: text.into(),
+            provider: None,
+            model: None,
+            status,
+            kind: None,
+            proposal: None,
+            extra: Default::default(),
+        };
+        let prompt = msg("u1", LeadRole::User, LeadStatus::Done, "can you see this?");
+        let partial = msg("a1", LeadRole::Lead, LeadStatus::Done, "Used Read.");
+        let failed = msg(
+            "l1",
+            LeadRole::Lead,
+            LeadStatus::Error,
+            "[hit its usage limit]",
+        );
+        let stored = vec![prompt.clone(), failed.clone()];
+        let session = vec![prompt.clone(), partial.clone()];
+        let kept = super::keep_failed_turn(&stored, &session);
+        assert_eq!(kept.last(), Some(&failed), "the limit stays visible");
+
+        let later = msg(
+            "u2",
+            LeadRole::User,
+            LeadStatus::Done,
+            "carried on in the app",
+        );
+        let moved_on = vec![prompt.clone(), partial.clone(), later];
+        assert_eq!(
+            super::keep_failed_turn(&stored, &moved_on),
+            moved_on,
+            "gone once the chat moved on"
+        );
+
+        let fine = vec![
+            prompt.clone(),
+            msg("l2", LeadRole::Lead, LeadStatus::Done, "Yes."),
+        ];
+        assert_eq!(
+            super::keep_failed_turn(&fine, &session),
+            session,
+            "only failures are kept"
+        );
     }
 
     #[test]

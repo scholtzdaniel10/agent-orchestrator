@@ -25,7 +25,8 @@
         "height": 820,
         "resizable": true,
         "decorations": false,
-        "visible": true
+        "visible": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {

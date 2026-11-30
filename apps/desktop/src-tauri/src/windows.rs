@@ -247,6 +247,9 @@ fn open_page(
         .title(title)
         // Legate draws its own title bar and window buttons, like the main window.
         .decorations(false)
+        // Files dropped on the window go to the page (images into the Lead message box), as in
+        // the main window, rather than to Tauri's own drop handler, which nothing uses.
+        .disable_drag_drop_handler()
         .inner_size(asked.0 as f64, asked.1 as f64);
     let main = app
         .config()

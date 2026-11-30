@@ -398,8 +398,24 @@ pub async fn get_lead_access() -> Result<JobAccess, String> {
 pub async fn set_lead_access(access: JobAccess) -> Result<(), String> {
     call("set_lead_access", &json!({ "access": access })).await
 }
-pub async fn send_lead(text: &str) -> Result<LeadMessage, String> {
-    call("send_lead", &json!({ "text": text })).await
+/// An image picked for a Lead message: its file name and its bytes as a `data:` URL.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Attached {
+    pub name: String,
+    pub data: String,
+}
+
+pub async fn send_lead(text: &str, images: &[Attached]) -> Result<LeadMessage, String> {
+    let images = images
+        .iter()
+        .map(|image| json!({ "name": image.name, "data": image.data }))
+        .collect::<Vec<_>>();
+    call("send_lead", &json!({ "text": text, "images": images })).await
+}
+
+/// An image attached to a Lead message, as a `data:` URL to show.
+pub async fn read_attachment(path: &str) -> Result<String, String> {
+    call("read_attachment", &json!({ "path": path })).await
 }
 pub async fn run_lead_proposal(
     message_id: &str,

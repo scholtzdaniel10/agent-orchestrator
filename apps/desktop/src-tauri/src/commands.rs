@@ -848,8 +848,23 @@ pub async fn set_lead_access(shell: State<'_, Shell>, access: JobAccess) -> Resu
 pub async fn send_lead(
     shell: State<'_, Shell>,
     text: String,
+    images: Option<Vec<legate_app::ImageUpload>>,
 ) -> Result<legate_core::LeadMessage, String> {
-    shell.backend()?.send_lead(text).await.map_err(err_string)
+    shell
+        .backend()?
+        .send_lead_with_images(text, images.unwrap_or_default())
+        .await
+        .map_err(err_string)
+}
+
+/// An image attached to a Lead message, as a `data:` URL for the chat.
+#[tauri::command]
+pub async fn read_attachment(shell: State<'_, Shell>, path: String) -> Result<String, String> {
+    shell
+        .backend()?
+        .read_attachment(path)
+        .await
+        .map_err(err_string)
 }
 
 #[tauri::command]

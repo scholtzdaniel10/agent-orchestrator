@@ -24,6 +24,8 @@ pub const NO_PLAN: &str = "No plan is available for the lead right now.";
 const REPORT_OUTPUT_MAX: usize = 4000;
 const MAX_AUTO_ROUNDS: u64 = 5;
 const AUTO_ROUNDS: &str = "autoRounds";
+/// The step a running reply is on, under `LeadMessage::extra` (see `note_activity`).
+pub const ACTIVITY_KEY: &str = "activity";
 
 pub struct LeadOpts {
     pub adapters: Vec<std::sync::Arc<dyn LeadAdapter>>,
@@ -65,6 +67,8 @@ struct State {
     draining: bool,
     turn_id: Option<String>,
     stop_turn: Option<watch::Sender<bool>>,
+    /// Folders the running turn's CLI may read: those of the images attached to its message.
+    turn_dirs: Vec<String>,
     chat_id: Option<String>,
     view_chat_id: Option<String>,
     chat_title: String,
@@ -144,6 +148,7 @@ impl Lead {
                 draining: false,
                 turn_id: None,
                 stop_turn: None,
+                turn_dirs: Vec::new(),
                 chat_id: None,
                 view_chat_id: None,
                 chat_title: String::new(),
@@ -251,13 +256,24 @@ impl Lead {
     }
 
     pub async fn send(&self, text: &str) -> Result<LeadMessage, LeadError> {
-        if text.trim().is_empty() {
+        self.send_with_images(text, &[]).await
+    }
+
+    /// Sends `text` with images Legate saved as files (`images`, their paths). The CLI gets a
+    /// line naming each one and may read their folders; the message keeps the paths so the
+    /// chat can show them.
+    pub async fn send_with_images(
+        &self,
+        text: &str,
+        images: &[String],
+    ) -> Result<LeadMessage, LeadError> {
+        if text.trim().is_empty() && images.is_empty() {
             return Err(LeadError::message("empty message"));
         }
         if self.state.borrow().busy {
             return Err(LeadError::message("lead is busy"));
         }
-        let user = LeadMessage {
+        let mut user = LeadMessage {
             id: fresh_id(),
             role: LeadRole::User,
             text: text.to_string(),
@@ -268,6 +284,23 @@ impl Lead {
             proposal: None,
             extra: Default::default(),
         };
+        if !images.is_empty() {
+            user.extra.insert(
+                legate_core::images::IMAGES_KEY.to_string(),
+                legate_core::images::images_value(images),
+            );
+        }
+        let mut image_dirs = Vec::<String>::new();
+        for dir in images
+            .iter()
+            .filter_map(|path| std::path::Path::new(path).parent())
+            .map(|dir| dir.to_string_lossy().into_owned())
+        {
+            if !image_dirs.contains(&dir) {
+                image_dirs.push(dir);
+            }
+        }
+        let prompt = legate_core::images::attach_images(text, images);
         let lead = LeadMessage {
             id: fresh_id(),
             role: LeadRole::Lead,
@@ -296,8 +329,10 @@ impl Lead {
         let _guard = BusyClear {
             lead: self.this.clone(),
         };
+        self.state.borrow_mut().turn_dirs = image_dirs;
         self.emit_id(&user.id);
-        self.turn_with_failover(&lead_id, text).await;
+        self.turn_with_failover(&lead_id, &prompt).await;
+        self.state.borrow_mut().turn_dirs.clear();
         Ok(self.message(&lead_id).unwrap_or(user))
     }
 
@@ -1165,6 +1200,13 @@ impl Lead {
                 vec![project]
             });
         }
+        // Folders of images attached to this message, so the CLI may open them.
+        let turn_dirs = self.state.borrow().turn_dirs.clone();
+        if !turn_dirs.is_empty() {
+            opts.read_dirs
+                .get_or_insert_with(Vec::new)
+                .extend(turn_dirs);
+        }
         // A direct chat runs where its session lives: the project, or, for a chat mirrored from a
         // session that ran in one of the project's worktrees, that folder. Claude Code finds a
         // session to resume by the folder it runs in.
@@ -1307,9 +1349,15 @@ impl Lead {
                     limit_resets = Some(resets_at);
                     break;
                 }
+                legate_core::AgentEvent::Step {
+                    phase: legate_core::StepPhase::Start,
+                    title,
+                    ..
+                } => self.note_activity(lead_id, Some(&title)),
                 legate_core::AgentEvent::Step { .. } => {}
             }
         }
+        self.note_activity(lead_id, None);
         if limit_resets.is_some() || *stop.borrow() {
             session.kill();
         }
@@ -1430,6 +1478,27 @@ impl Lead {
             session_id,
             RunOutcome::Ok,
         );
+    }
+
+    /// What a running turn is doing now ("Read src/app.rs"), shown under its reply so a long
+    /// turn does not look stuck. Cleared when the turn's run ends.
+    fn note_activity(&self, lead_id: &str, title: Option<&str>) {
+        let changed = {
+            let mut state = self.state.borrow_mut();
+            let Some(message) = state.history.iter_mut().find(|item| item.id == lead_id) else {
+                return;
+            };
+            match title.map(str::trim).filter(|title| !title.is_empty()) {
+                Some(title) => message
+                    .extra
+                    .insert(ACTIVITY_KEY.to_string(), serde_json::Value::from(title))
+                    .is_none_or(|old| old.as_str() != Some(title)),
+                None => message.extra.remove(ACTIVITY_KEY).is_some(),
+            }
+        };
+        if changed {
+            self.emit_id(lead_id);
+        }
     }
 
     fn fail_turn(&self, lead_id: &str, text: &str) {
