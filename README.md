@@ -27,17 +27,47 @@ It is a **Rust** workspace: a Tauri 2 + Dioxus desktop app and a `legate` comman
 
 ![A goal, round by round](docs/goal-loop.png)
 
+## In the app
+
 ![The window: projects and worktrees on the left, a live agent in the centre, files on the right](docs/screenshot.png)
+
+The window is a workspace. Projects and their worktrees sit on the left, agents work in the centre, and a panel on the right holds Files, the Lead, Jobs, Changes, Routines, Usage, Activity, History, Goals and Source control. **Layout** puts the panels on the right (Classic), under the projects (Side), below the terminals (Bottom) or out of the way (Focus); drag a rail icon to an edge, or pop a panel out into its own window. **Files** has a built-in editor, and **Source control** commits, pushes and opens pull requests.
+
+### The lead
+
+![The Lead: a plan of two jobs waiting for Run](docs/lead.png)
+
+Tell the lead what you want. It reads the code and proposes jobs as cards you can edit; in **Manual** nothing starts until you press **Run**. **Auto** runs its plans straight away, and **LEG IT!** also gives editing jobs full access. Paste, drop or pick images into a message. A running reply shows how long it has run and which step it is on. Chats from the Claude app and the Claude Code CLI open here too; a long one asks before you send, because each send makes Claude re-read the whole chat.
+
+### Activity
 
 ![Activity: the router, each plan, and a log of every step](docs/activity.png)
 
+Where each request went: you, the lead, the router, each plan, and every step as it happens.
+
+### Goals
+
 ![A goal waiting for you to approve the next round](docs/goals.png)
+
+A goal works round by round until its check passes, and waits for your OK before each round.
+
+### Changes
 
 ![Worktrees in Changes, with the diff ready to merge](docs/changes.png)
 
+Every agent that edits works in its own worktree. Read the diff, then merge, discard or open a pull request.
+
+### Usage
+
 ![Usage: remaining allowance on each plan you already pay for](docs/usage.png)
 
-![Settings](docs/settings.png)
+What is left on each plan and when it resets. Each plan has an on/off switch, and a resting plan has **Wake now**. Codex reports no quota through its CLI, so Legate says "Usage unknown" instead of guessing.
+
+### Settings
+
+![Settings → General](docs/settings.png)
+
+Interface size, themes (Ember, Paper, Ultramarine, Phosphor, Graphite, Dusk and Orchid, plus experimental Windows XP, Frutiger Aero, Dark Aero and Crabd), models per plan, skills, terminal text size, CLI updates and shortcuts.
 
 ## Supported providers
 
@@ -191,6 +221,7 @@ Top-level fields the app reads and writes:
 | `usageShows` | `left` | Usage meter: `left` or `used` |
 | `leadMode` | `manual` | `manual`, `auto`, or `legit` (LEG IT!) |
 | `cursorModels` | `own` | Cursor model picker: `own` or `all` |
+| `largeChats` | `ask` | Sending to a large chat from the Claude app or CLI (100K tokens or more): `ask` first or keep it `readonly` |
 | `usageCheck` | `true` | Poll live usage |
 | `offPlans` | `[]` | Plan ids that must not be checked or routed |
 | `localUrl` | `http://127.0.0.1:11434` | Local model server |
@@ -280,6 +311,14 @@ dx build --release --platform web
 # desktop checks (from the repository root, after building UI assets above)
 cargo clippy -p legate-desktop --all-targets --locked -- -D warnings
 cargo test -p legate-desktop --locked
+```
+
+README screenshots come from the web build with demo data (no personal names or paths):
+
+```bash
+cd apps/ui && dx build --release --platform web
+cd ../../scripts/readme-shots && npm ci
+node capture.mjs          # on Windows: set CHROME_PATH to chrome.exe or msedge.exe first
 ```
 
 CI (`.github/workflows/rust.yml`) runs format, clippy, and tests on Windows and Ubuntu, wasm browser smokes on Ubuntu, and the desktop crate on Windows after `dx build`. A separate [click-through](.github/workflows/clickthrough.yml) workflow drives the real Windows app.

@@ -4,7 +4,7 @@
  *
  * Serves the WASM UI, installs a Tauri `window.__TAURI__` stand-in with demo
  * data (no personal names or paths), and writes PNGs into `docs/`:
- * screenshot, activity, goals, changes, usage, settings.
+ * screenshot, activity, goals, changes, usage, lead, settings.
  *
  * Live ConPTY terminals and native Windows file dialogs are not captured here.
  */
@@ -484,6 +484,40 @@ index 1111111..2222222 100644
       provider: "claude",
       model: "claude-sonnet-4",
       status: "done",
+    },
+    {
+      id: "msg-user-2",
+      role: "user",
+      text: "Once that lands, add a --name flag and a changelog line.",
+      status: "done",
+    },
+    {
+      id: "msg-lead-2",
+      role: "lead",
+      text: "I read src/main.rs and the tests. Two small jobs; press Run when they look right.",
+      provider: "claude",
+      model: "claude-sonnet-4",
+      status: "done",
+      proposal: {
+        summary: "A --name flag for the CLI, and a changelog line.",
+        status: "waiting",
+        jobs: [
+          {
+            title: "Add a --name flag",
+            type: "boilerplate",
+            access: "edit",
+            prompt:
+              "In src/main.rs, add a --name <NAME> flag that is passed to greeting(). Add a test in tests/greeting.rs. Done when cargo test passes.",
+          },
+          {
+            title: "Changelog line",
+            type: "boilerplate",
+            access: "edit",
+            worker: "claude",
+            prompt: "Add one line under Unreleased in CHANGELOG.md about the --name flag.",
+          },
+        ],
+      },
     },
   ];
 
@@ -1000,6 +1034,11 @@ await clickTab(page, "Usage");
 await waitFor(page, () => !!document.querySelector(".usage-card"), "usage cards");
 await new Promise((r) => setTimeout(r, 400));
 await shot(page, "usage.png");
+
+await clickTab(page, "Lead");
+await waitFor(page, () => !!document.querySelector(".lead-plan"), "the lead plan");
+await new Promise((r) => setTimeout(r, 400));
+await shot(page, "lead.png");
 
 await page.click("button.command-settings");
 await waitFor(page, () => !!document.querySelector(".settings-page"), "settings");
