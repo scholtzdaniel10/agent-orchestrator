@@ -111,6 +111,44 @@ pub fn session_file(root: &Path, cwd: &str, id: &str) -> PathBuf {
         .join(format!("{id}.jsonl"))
 }
 
+/// The program that wrote the session's newest record (`claude-desktop`, `cli`, `sdk-cli`).
+/// Reads from the end of the file, a growing tail at a time, since sessions run to tens of MB.
+pub fn last_entrypoint(path: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    let mut span: u64 = 64 * 1024;
+    loop {
+        let start = size.saturating_sub(span);
+        file.seek(SeekFrom::Start(start)).ok()?;
+        let mut tail = Vec::new();
+        file.by_ref().take(span).read_to_end(&mut tail).ok()?;
+        let text = String::from_utf8_lossy(&tail);
+        // The first line of a tail that starts mid-file is cut off.
+        let lines = text.lines().skip(usize::from(start > 0));
+        let found = lines
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .find_map(|line| {
+                serde_json::from_str::<Value>(line)
+                    .ok()
+                    .and_then(|record| string(&record, "entrypoint"))
+            });
+        if found.is_some() || start == 0 {
+            return found;
+        }
+        span = span.saturating_mul(4);
+    }
+}
+
+/// Whether the Claude app is the one carrying this session on. The app shows only turns it ran
+/// and never reloads a session file another program appends to, so it never shows a turn sent
+/// from Legate (which still sees everything said in the app).
+pub fn held_by_claude_app(path: &Path) -> bool {
+    last_entrypoint(path).as_deref() == Some("claude-desktop")
+}
+
 /// Size and modified time, as a string that changes whenever the file does.
 pub fn file_sig(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
@@ -557,5 +595,61 @@ not json
             root.join("C--work-app").join("s-1.jsonl")
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_newest_writer_decides_who_holds_a_session() {
+        let dir = std::env::temp_dir().join(format!("legate-claude-holder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let line = |entry: &str, pad: usize| {
+            format!(
+                r#"{{"type":"user","sessionId":"s","entrypoint":"{entry}","uuid":"u","message":{{"content":"{}"}}}}"#,
+                "x".repeat(pad)
+            )
+        };
+
+        let app = dir.join("app.jsonl");
+        std::fs::write(
+            &app,
+            [line("cli", 10), line("claude-desktop", 10)].join(
+                "
+",
+            ),
+        )
+        .unwrap();
+        assert_eq!(last_entrypoint(&app).as_deref(), Some("claude-desktop"));
+        assert!(held_by_claude_app(&app));
+
+        let legate = dir.join("legate.jsonl");
+        std::fs::write(
+            &legate,
+            [line("claude-desktop", 10), line("sdk-cli", 10)].join(
+                "
+",
+            ) + "
+",
+        )
+        .unwrap();
+        assert!(!held_by_claude_app(&legate), "Legate wrote last");
+
+        // The app's record sits behind a line longer than the first tail read, and a title
+        // record without an entrypoint comes after it.
+        let long = dir.join("long.jsonl");
+        let text = [
+            line("sdk-cli", 10),
+            line("claude-desktop", 10),
+            line("", 200 * 1024).replace(r#""entrypoint":"","#, ""),
+            r#"{"type":"ai-title","aiTitle":"Fix"}"#.to_string(),
+        ]
+        .join(
+            "
+",
+        );
+        std::fs::write(&long, text).unwrap();
+        assert!(held_by_claude_app(&long));
+
+        assert!(!held_by_claude_app(&dir.join("missing.jsonl")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

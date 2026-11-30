@@ -198,6 +198,13 @@ pub fn LeadChat(
     });
 
     let direct = mode_live();
+    // The open chat's session is the Claude app's, which never shows turns sent from here.
+    let in_app_chat = store
+        .chats
+        .read()
+        .iter()
+        .find(|chat| chat.active && chat.in_claude_app == Some(true))
+        .map(|chat| chat.id.clone());
     let lead_streaming = shown
         .iter()
         .any(|message| message.role == LeadRole::Lead && message.status == LeadStatus::Streaming);
@@ -415,6 +422,26 @@ pub fn LeadChat(
                 } else {
                     for message in shown {
                         {message_row(message, jobs.clone(), on_show_job, on_run_plan, action_error)}
+                    }
+                }
+            }
+            if let Some(app_chat) = in_app_chat {
+                div { class: "lead-app-note", role: "note",
+                    p { class: "hint",
+                        "The Claude app won't show messages sent from here, but replies here see everything said in the app."
+                    }
+                    button {
+                        class: "btn btn-quiet btn-compact",
+                        r#type: "button",
+                        onclick: move |_| {
+                            let id = app_chat.clone();
+                            spawn(async move {
+                                if let Err(error) = api::open_chat_in_claude_app(&id).await {
+                                    send_error.set(Some(error));
+                                }
+                            });
+                        },
+                        "Open in Claude app"
                     }
                 }
             }

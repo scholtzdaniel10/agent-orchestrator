@@ -1505,7 +1505,16 @@ impl World {
 
     pub fn list_lead_chats(&self) -> Task<Vec<LeadChat>> {
         match self.current_lead().chats() {
-            Ok(chats) => ready(Ok(chats)),
+            Ok(mut chats) => {
+                for chat in chats
+                    .iter_mut()
+                    .filter(|chat| chat.claude_session == Some(true))
+                {
+                    chat.in_claude_app =
+                        self.chat_sync.held_by_claude_app(&chat.id).then_some(true);
+                }
+                ready(Ok(chats))
+            }
             Err(err) => ready(Err(lead_err(err))),
         }
     }

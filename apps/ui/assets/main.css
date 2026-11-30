@@ -1254,6 +1254,22 @@ textarea {
   margin: 6px 0 0;
 }
 
+/* The open chat belongs to the Claude app: what the app will not show, and the way to it. */
+.lead-app-note {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.lead-app-note .hint {
+  flex: 1;
+  font-size: 12px;
+}
+
 @media (max-width: 1099px) {
   .project-bar {
     position: relative;

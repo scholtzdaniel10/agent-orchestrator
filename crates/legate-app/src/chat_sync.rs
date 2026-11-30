@@ -169,6 +169,26 @@ impl ChatSync {
         })
     }
 
+    /// Whether the chat's Claude session is the Claude app's to carry on (its newest turn came
+    /// from the app). The app never shows turns sent from Legate, so the Lead chat says so.
+    pub fn held_by_claude_app(&self, chat_id: &str) -> bool {
+        let Some(row) = self.store.chat(chat_id).ok().flatten() else {
+            return false;
+        };
+        let (Some(session), Some("claude"), Some("claude")) = (
+            row.session_id.as_deref(),
+            row.direct.as_deref(),
+            row.session_provider.as_deref(),
+        ) else {
+            return false;
+        };
+        let Some(root) = self.roots.claude.as_ref() else {
+            return false;
+        };
+        let cwd = row.cwd.clone().unwrap_or_else(|| row.project.clone());
+        claude_history::held_by_claude_app(&claude_history::session_file(root, &cwd, session))
+    }
+
     /// One pass over the open project's sessions. Returns the chats it changed.
     pub async fn tick(&self) -> Vec<String> {
         let project = self.project.borrow().clone();

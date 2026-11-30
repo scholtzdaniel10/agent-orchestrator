@@ -695,6 +695,8 @@ impl Lead {
                 source: row.source,
                 claude_session: claude_session.then_some(true),
                 cursor_session: cursor_session.then_some(true),
+                // Filled in by the app, which can read the session files.
+                in_claude_app: None,
             });
         }
         Ok(out)

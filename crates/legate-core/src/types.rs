@@ -546,6 +546,10 @@ pub struct LeadChat {
     /// The chat is a Cursor CLI chat, so it can be opened in an interactive Cursor terminal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor_session: Option<bool>,
+    /// The Claude app is carrying this chat's session on (its newest turn came from the app).
+    /// The app never shows turns sent from Legate; the Lead chat says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_claude_app: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
