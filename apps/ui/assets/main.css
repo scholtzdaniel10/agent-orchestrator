@@ -1254,6 +1254,63 @@ textarea {
   margin: 6px 0 0;
 }
 
+/* The open chat belongs to the Claude app: what the app will not show, and the way to it. */
+.lead-app-note {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.lead-app-note .hint {
+  flex: 1;
+  font-size: 12px;
+}
+
+/* The dismiss x sits at the top, over Open in Claude app. */
+.lead-app-note-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  align-self: stretch;
+}
+
+.lead-app-note-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin: -2px -2px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* The "send anyway?" choice for a large chat from another app sits in a row. */
+.lead-app-note-side.lead-large-actions {
+  flex-direction: row;
+  align-items: center;
+  align-self: center;
+  gap: var(--space-6);
+}
+
+.lead-app-note-close:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
 @media (max-width: 1099px) {
   .project-bar {
     position: relative;
@@ -1738,6 +1795,151 @@ textarea {
   font-family: var(--font-ui);
   text-transform: none;
   letter-spacing: 0;
+}
+
+/* Images in the Lead message box: a picker button by the hint, thumbnails above the text, and
+   a dashed edge while a file is dragged over the box. */
+.composer-attach-input {
+  display: none;
+}
+
+.composer-foot:has(.composer-attach) {
+  justify-content: flex-start;
+}
+
+.composer-attach + .composer-hint {
+  margin-right: auto;
+}
+
+.btn.composer-attach {
+  width: 28px;
+  padding: 0;
+}
+
+.composer-box.is-dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+.composer-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  padding: 8px 8px 0;
+}
+
+.composer-image {
+  position: relative;
+  flex: none;
+}
+
+.composer-image img {
+  display: block;
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.composer-image-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.composer-image-remove:hover {
+  background: var(--raised);
+}
+
+/* Under a reply still coming: a spinner, the time it has run and the step it is on. */
+.lead-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.lead-progress-spinner {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: lead-progress-spin 0.9s linear infinite;
+}
+
+.lead-progress-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.lead-progress-step {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lead-progress-step::before {
+  content: '· ';
+  font-family: var(--font-ui);
+}
+
+@keyframes lead-progress-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Images on a sent message. */
+.lead-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  margin: 4px 0;
+}
+
+.lead-image {
+  display: block;
+  max-width: min(240px, 100%);
+  max-height: 180px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  object-fit: contain;
+  background: var(--bg);
+}
+
+.lead-image.is-loading {
+  width: 96px;
+  height: 64px;
+}
+
+.lead-image.is-missing {
+  padding: 6px 8px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .select,

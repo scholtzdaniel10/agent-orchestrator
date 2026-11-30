@@ -47,6 +47,7 @@ mod host;
 mod launch;
 mod once;
 mod process;
+mod resizer;
 mod schedule;
 mod syncutil;
 mod textutil;

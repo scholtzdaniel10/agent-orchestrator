@@ -131,9 +131,52 @@ pub(crate) fn begin(name: &str) -> Option<Running> {
 
 /// A readable name for a backend call from the type of the closure that made it:
 /// `legate_app::handle::Handle::open_chat_in_terminal::{{closure}}` → `open_chat_in_terminal`.
+/// A method that takes `impl Into<String>` is generic, so its closure's type carries the type
+/// argument (`Handle::switch_project<alloc::string::String>::{{closure}}`); that is dropped too,
+/// or every such call would read `String>`.
 pub(crate) fn call_name(type_name: &'static str) -> &'static str {
-    let trimmed = type_name.trim_end_matches("::{{closure}}");
-    trimmed.rsplit("::").next().unwrap_or(trimmed)
+    let mut rest = type_name;
+    loop {
+        let trimmed = rest.trim_end_matches("::{{closure}}");
+        let trimmed = strip_type_arguments(trimmed);
+        if trimmed.len() == rest.len() {
+            break;
+        }
+        rest = trimmed;
+    }
+    let mut depth = 0usize;
+    let bytes = rest.as_bytes();
+    for at in (0..bytes.len()).rev() {
+        match bytes[at] {
+            b'>' => depth += 1,
+            b'<' => depth = depth.saturating_sub(1),
+            b':' if depth == 0 && at > 0 && bytes[at - 1] == b':' => return &rest[at + 1..],
+            _ => {}
+        }
+    }
+    rest
+}
+
+/// `path::method<A, B<C>>` → `path::method`; anything not ending in a type argument list is
+/// returned as is.
+fn strip_type_arguments(name: &str) -> &str {
+    if !name.ends_with('>') {
+        return name;
+    }
+    let mut depth = 0usize;
+    for (at, byte) in name.bytes().enumerate().rev() {
+        match byte {
+            b'>' => depth += 1,
+            b'<' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &name[..at];
+                }
+            }
+            _ => {}
+        }
+    }
+    name
 }
 
 impl Watch {
@@ -261,6 +304,34 @@ mod tests {
             "open_chat_in_terminal"
         );
         assert_eq!(call_name("terminal data"), "terminal data");
+    }
+
+    #[test]
+    fn call_names_drop_type_arguments_and_trait_paths() {
+        assert_eq!(
+            call_name(
+                "legate_app::handle::Handle::switch_project<alloc::string::String>::{{closure}}"
+            ),
+            "switch_project"
+        );
+        assert_eq!(
+            call_name(
+                "legate_app::handle::Handle::write_terminal<alloc::string::String, alloc::vec::Vec<u8>>::{{closure}}::{{closure}}"
+            ),
+            "write_terminal"
+        );
+        assert_eq!(
+            call_name(
+                "<legate_app::wire::AppBackend as legate_bridge::Backend>::list_jobs::{{closure}}"
+            ),
+            "list_jobs"
+        );
+        assert_eq!(
+            call_name(
+                "<legate_app::wire::AppBackend as legate_bridge::Backend>::read<alloc::string::String>::{{closure}}"
+            ),
+            "read"
+        );
     }
 
     #[test]

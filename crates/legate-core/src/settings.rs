@@ -9,8 +9,8 @@ use serde_json::{Map, Value};
 
 use crate::types::{
     CursorModels, DEFAULT_LOCAL_MODEL, DEFAULT_LOCAL_NUM_CTX, DEFAULT_LOCAL_URL, JobAccess,
-    LOCAL_NUM_CTX_MAX, LOCAL_NUM_CTX_MIN, LeadMode, PROVIDERS, Prefs, ProviderId, UsageShows,
-    plan_of,
+    LOCAL_NUM_CTX_MAX, LOCAL_NUM_CTX_MIN, LargeChats, LeadMode, PROVIDERS, Prefs, ProviderId,
+    UsageShows, plan_of,
 };
 use crate::util::json_i64;
 
@@ -24,6 +24,7 @@ const PREF_KEYS: &[&str] = &[
     "usageShows",
     "leadMode",
     "cursorModels",
+    "largeChats",
     "usageCheck",
     "offPlans",
     "localUrl",
@@ -242,6 +243,11 @@ impl Settings {
                 CursorModels::All
             } else {
                 CursorModels::Own
+            },
+            large_chats: if get("largeChats").and_then(Value::as_str) == Some("readonly") {
+                LargeChats::Readonly
+            } else {
+                LargeChats::Ask
             },
             usage_check: flag_on(get("usageCheck")),
             off_plans: PROVIDERS
@@ -867,6 +873,7 @@ mod tests {
                 usage_shows: UsageShows::Left,
                 lead_mode: LeadMode::Manual,
                 cursor_models: CursorModels::Own,
+                large_chats: LargeChats::Ask,
                 usage_check: true,
                 off_plans: Vec::new(),
                 local_url: DEFAULT_LOCAL_URL.to_string(),
@@ -879,7 +886,7 @@ mod tests {
             serde_json::to_string(&defaults).unwrap(),
             concat!(
                 r#"{"maxParallel":null,"terminalFontSize":13,"notify":true,"cloneDir":null,"#,
-                r#""uiScale":90,"usageShows":"left","leadMode":"manual","cursorModels":"own","usageCheck":true,"#,
+                r#""uiScale":90,"usageShows":"left","leadMode":"manual","cursorModels":"own","largeChats":"ask","usageCheck":true,"#,
                 r#""offPlans":[],"localUrl":"http://127.0.0.1:11434","localModel":"coder-agent","#,
                 r#""localSmallModel":null,"localNumCtx":65536}"#
             )
@@ -929,6 +936,21 @@ mod tests {
                 .unwrap()
                 .cursor_models,
             CursorModels::Own
+        );
+        assert_eq!(
+            settings
+                .set_prefs(&serde_json::json!({"largeChats": "readonly"}))
+                .unwrap()
+                .large_chats,
+            LargeChats::Readonly
+        );
+        assert_eq!(
+            settings
+                .set_prefs(&serde_json::json!({"largeChats": "never"}))
+                .unwrap()
+                .large_chats,
+            LargeChats::Ask,
+            "anything unknown asks"
         );
         assert!(
             !settings
@@ -1016,7 +1038,7 @@ mod tests {
     fn local_model_prefs_default_clamp_and_fall_back() {
         let old = concat!(
             r#"{"maxParallel":null,"terminalFontSize":13,"notify":true,"cloneDir":null,"#,
-            r#""uiScale":90,"usageShows":"left","cursorModels":"own","usageCheck":true}"#
+            r#""uiScale":90,"usageShows":"left","cursorModels":"own","largeChats":"ask","usageCheck":true}"#
         );
         let parsed: Prefs = serde_json::from_str(old).unwrap();
         assert_eq!(parsed.lead_mode, LeadMode::Manual);

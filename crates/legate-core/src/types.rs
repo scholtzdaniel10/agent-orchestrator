@@ -546,6 +546,14 @@ pub struct LeadChat {
     /// The chat is a Cursor CLI chat, so it can be opened in an interactive Cursor terminal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor_session: Option<bool>,
+    /// For a chat mirrored from another app: the tokens its conversation carries (the newest
+    /// turn's context). A send from Legate re-reads all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_tokens: Option<u64>,
+    /// The Claude app is carrying this chat's session on (its newest turn came from the app).
+    /// The app never shows turns sent from Legate; the Lead chat says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_claude_app: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -645,6 +653,22 @@ pub enum CursorModels {
     All,
 }
 
+/// What the Lead chat does with a long chat mirrored from another app (the Claude app, the
+/// Claude Code CLI). Sending there starts a fresh CLI run that re-reads the whole conversation,
+/// which costs as much as many ordinary turns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LargeChats {
+    /// Say what a send will cost and ask before the first one.
+    #[default]
+    Ask,
+    /// Show them but do not send from Legate.
+    Readonly,
+}
+
+/// Context size, in tokens, from which a mirrored chat counts as large.
+pub const LARGE_CHAT_TOKENS: u64 = 100_000;
+
 /// Default base URL for a local llama-server or Ollama.
 pub const DEFAULT_LOCAL_URL: &str = "http://127.0.0.1:11434";
 /// Default model name on that server.
@@ -686,6 +710,8 @@ pub struct Prefs {
     #[serde(default)]
     pub lead_mode: LeadMode,
     pub cursor_models: CursorModels,
+    #[serde(default)]
+    pub large_chats: LargeChats,
     /// Read Claude's usage with a tiny turn every 10 minutes while a window is open.
     pub usage_check: bool,
     #[serde(default)]

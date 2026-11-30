@@ -175,9 +175,13 @@ pub fn TerminalPane(
     let fit_id = id.clone();
     let prefs = store.prefs;
     let fit_font = use_hook(|| Rc::new(Cell::new(font)));
+    // The size this pane last sent. The check below runs every 700 ms; it used to send the size
+    // each time, two resize calls a second per terminal even when nothing had changed.
+    let fit_sent = use_hook(|| Rc::new(Cell::new((0.0_f64, 0.0_f64))));
     use_hook(move || {
         let fit_id = fit_id.clone();
         let fit_font = fit_font.clone();
+        let fit_sent = fit_sent.clone();
         let runtime = Runtime::current();
         let scope = current_scope_id();
         Rc::new(Interval::new(700, move || {
@@ -186,6 +190,7 @@ pub fn TerminalPane(
                 && let Ok(cells) = xterm::font(&fit_id, wanted)
             {
                 fit_font.set(wanted);
+                fit_sent.set((cells.cols, cells.rows));
                 let fit_id = fit_id.clone();
                 runtime.in_scope(scope, || {
                     spawn(async move {
@@ -194,7 +199,10 @@ pub fn TerminalPane(
                 });
                 return;
             }
-            if let Ok(cells) = xterm::fit(&fit_id) {
+            if let Ok(cells) = xterm::fit(&fit_id)
+                && fit_sent.get() != (cells.cols, cells.rows)
+            {
+                fit_sent.set((cells.cols, cells.rows));
                 let fit_id = fit_id.clone();
                 runtime.in_scope(scope, || {
                     spawn(async move {

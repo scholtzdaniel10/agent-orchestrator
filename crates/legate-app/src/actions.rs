@@ -1335,9 +1335,23 @@ impl World {
     }
 
     pub fn send_lead(&self, text: String) -> Task<LeadMessage> {
-        if text.is_empty() {
+        self.send_lead_with_images(text, Vec::new())
+    }
+
+    /// Sends a Lead message with images from the window, saved first as attachments.
+    pub fn send_lead_with_images(
+        &self,
+        text: String,
+        images: Vec<crate::attachments::ImageUpload>,
+    ) -> Task<LeadMessage> {
+        if text.is_empty() && images.is_empty() {
             return fail("empty message");
         }
+        let images =
+            match crate::attachments::save(&crate::attachments::folder(&self.data_dir), &images) {
+                Ok(paths) => paths,
+                Err(reason) => return fail(reason),
+            };
         let lead = self.current_lead();
         if let Some(chat) = lead.chats().ok().and_then(|chats| {
             chats.into_iter().find(|chat| {
@@ -1348,9 +1362,34 @@ impl World {
             if let Some(reason) = self.chat_sync.busy_elsewhere(&chat.id) {
                 return fail(reason);
             }
+            // A long chat from another app costs a full re-read per send (see `LargeChats`).
+            if self.settings.borrow().prefs().large_chats == legate_core::LargeChats::Readonly
+                && self
+                    .chat_sync
+                    .mirrored_context(&chat.id)
+                    .is_some_and(|tokens| tokens >= legate_core::LARGE_CHAT_TOKENS)
+            {
+                return fail(
+                    "Large chats from other apps are read-only in Legate (Settings, General). \
+                     Open it in its own app, or start a new chat here.",
+                );
+            }
             self.chat_sync.note_legate_turn(&chat.id);
         }
-        Box::pin(async move { lead.send(&text).await.map_err(lead_err) })
+        Box::pin(async move {
+            lead.send_with_images(&text, &images)
+                .await
+                .map_err(lead_err)
+        })
+    }
+
+    /// An attached image as a `data:` URL, for the chat to show. Only Legate's attachments.
+    pub fn read_attachment(&self, path: String) -> Task<String> {
+        match crate::attachments::read_data_url(&crate::attachments::folder(&self.data_dir), &path)
+        {
+            Ok(url) => ready(Ok(url)),
+            Err(reason) => fail(reason),
+        }
     }
 
     /// Opens a direct chat's session as an interactive terminal (`cursor-agent --resume`,
@@ -1505,7 +1544,17 @@ impl World {
 
     pub fn list_lead_chats(&self) -> Task<Vec<LeadChat>> {
         match self.current_lead().chats() {
-            Ok(chats) => ready(Ok(chats)),
+            Ok(mut chats) => {
+                for chat in chats
+                    .iter_mut()
+                    .filter(|chat| chat.claude_session == Some(true))
+                {
+                    chat.in_claude_app =
+                        self.chat_sync.held_by_claude_app(&chat.id).then_some(true);
+                    chat.context_tokens = self.chat_sync.mirrored_context(&chat.id);
+                }
+                ready(Ok(chats))
+            }
             Err(err) => ready(Err(lead_err(err))),
         }
     }

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 use crate::error::PtyError;
+use crate::resizer::Resizes;
 use crate::syncutil::lock;
 use crate::textutil::decode_utf8;
 use crate::{READER_COALESCE, READER_COALESCE_BYTES};
@@ -101,7 +102,8 @@ pub fn spawn_pty(
     let bridge = Arc::new(IoBridge::new());
 
     Ok(Box::new(RealPty {
-        master: pair.master,
+        master: Arc::new(Mutex::new(pair.master)),
+        resizes: Resizes::opened_at(opts.cols, opts.rows),
         _slave: pair.slave,
         writer,
         killer,
@@ -115,7 +117,9 @@ pub fn spawn_pty(
 }
 
 struct RealPty {
-    master: Box<dyn MasterPty + Send>,
+    /// Shared with the resize worker, which is the only other user.
+    master: Arc<Mutex<Box<dyn MasterPty + Send>>>,
+    resizes: Arc<Resizes>,
     _slave: Box<dyn portable_pty::SlavePty + Send>,
     writer: Box<dyn Write + Send>,
     killer: Box<dyn portable_pty::ChildKiller + Send + Sync>,
@@ -154,15 +158,33 @@ impl PtyProcess for RealPty {
         Ok(())
     }
 
+    /// Returns at once: the resize itself runs on a worker thread (see `resizer`).
     fn resize(&mut self, cols: u16, rows: u16) -> Result<(), PtyError> {
-        self.master
-            .resize(PtySize {
-                rows,
-                cols,
-                pixel_width: 0,
-                pixel_height: 0,
+        if !self.resizes.want(cols, rows) {
+            return Ok(());
+        }
+        let master = Arc::clone(&self.master);
+        let resizes = Arc::clone(&self.resizes);
+        let worker = Arc::clone(&self.resizes);
+        std::thread::Builder::new()
+            .name("legate-pty-resize".to_string())
+            .spawn(move || {
+                worker.drain(|cols, rows| {
+                    lock(&master)
+                        .resize(PtySize {
+                            rows,
+                            cols,
+                            pixel_width: 0,
+                            pixel_height: 0,
+                        })
+                        .is_ok()
+                });
             })
-            .map_err(|err| PtyError::Message(err.to_string()))
+            .map(|_| ())
+            .map_err(|err| {
+                resizes.drain(|_, _| false);
+                PtyError::Message(err.to_string())
+            })
     }
 
     fn kill(&mut self) -> Result<(), PtyError> {

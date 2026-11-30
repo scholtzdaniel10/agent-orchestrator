@@ -584,6 +584,23 @@ impl AppHandle {
         self.invoke(move |world| world.send_lead(text)).await
     }
 
+    /// A Lead message with images from the window (`data:` URLs), kept as attachments.
+    pub async fn send_lead_with_images(
+        &self,
+        text: impl Into<String>,
+        images: Vec<crate::ImageUpload>,
+    ) -> Result<LeadMessage, AppError> {
+        let text = text.into();
+        self.invoke(move |world| world.send_lead_with_images(text, images))
+            .await
+    }
+
+    /// An attached image as a `data:` URL. Only files in Legate's attachments folder.
+    pub async fn read_attachment(&self, path: impl Into<String>) -> Result<String, AppError> {
+        let path = path.into();
+        self.invoke(move |world| world.read_attachment(path)).await
+    }
+
     pub async fn stop_lead(&self, chat_id: Option<String>) -> Result<Option<String>, AppError> {
         self.invoke(move |world| world.stop_lead(chat_id)).await
     }
