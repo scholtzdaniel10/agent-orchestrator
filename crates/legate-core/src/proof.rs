@@ -6,6 +6,15 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The checks Legate runs for a project after an editing job.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectChecks {
+    pub commands: Vec<String>,
+    /// Legate picked these from the project's files; the person has not set any.
+    pub suggested: bool,
+}
+
 /// One check Legate ran in a worktree, such as `cargo test`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,6 +74,8 @@ pub enum ChecksState {
     None,
     Running,
     Done,
+    /// Legate quit or was stopped before the checks finished.
+    Stopped,
 }
 
 /// Everything Legate found about one worktree change.
@@ -104,6 +115,7 @@ impl Proof {
         match self.checks_state {
             ChecksState::None => out.push_str("- **Checks:** none set for this project\n"),
             ChecksState::Running => out.push_str("- **Checks:** still running\n"),
+            ChecksState::Stopped => out.push_str("- **Checks:** stopped before they finished\n"),
             ChecksState::Done => {
                 for check in &self.checks {
                     let mark = if check.passed() { "✓" } else { "✗" };

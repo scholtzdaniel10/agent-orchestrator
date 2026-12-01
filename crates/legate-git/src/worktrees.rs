@@ -580,6 +580,7 @@ impl Worktrees {
             deletions,
             name: None,
             setup: None,
+            proof: None,
         }))
     }
 }

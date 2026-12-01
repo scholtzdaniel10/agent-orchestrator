@@ -24,8 +24,8 @@ pub use ids::{IdHit, IdItem, resolve_id};
 pub use job::{JobRecord, JobStatus, JobStep, JobStepStatus};
 pub use paths::{EnvVars, Platform, data_dir, legacy_data_dir, resolve_project};
 pub use proof::{
-    ChecksState, Proof, ProofCheck, SkipMark, TestGuard, asks_for_tests, guard_line, is_test_path,
-    suggest_checks, test_guard,
+    ChecksState, ProjectChecks, Proof, ProofCheck, SkipMark, TestGuard, asks_for_tests, guard_line,
+    is_test_path, suggest_checks, test_guard,
 };
 pub use rules::{DEFAULT_MAX_PARALLEL, DEFAULT_PACE, RulesError, load_rules};
 pub use search::{DEFAULT_SEARCH_LIMIT, SearchHit, SearchKind, SearchQuery, SnippetPart};
