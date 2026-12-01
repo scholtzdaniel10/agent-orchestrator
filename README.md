@@ -67,7 +67,7 @@ What is left on each plan and when it resets. Each plan has an on/off switch, an
 
 ![Settings → General](docs/settings.png)
 
-Interface size, themes (Ember, Paper, Ultramarine, Phosphor, Graphite, Dusk and Orchid, plus experimental Windows XP, Frutiger Aero, Dark Aero and Crabd), models per plan, skills, terminal text size, CLI updates and shortcuts.
+Interface size, themes (Ember, Paper, Ultramarine, Phosphor, Graphite, Dusk, Orchid and Orbit, plus experimental Windows XP, Frutiger Aero, Dark Aero and Crabd), models per plan, skills, terminal text size, CLI updates and shortcuts.
 
 ## Supported providers
 
