@@ -85,6 +85,7 @@ pub enum DrawerTab {
     Files,
     Lead,
     Jobs,
+    Screens,
     Changes,
     Routines,
     Usage,
@@ -95,10 +96,11 @@ pub enum DrawerTab {
 }
 
 impl DrawerTab {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Files,
         Self::Lead,
         Self::Jobs,
+        Self::Screens,
         Self::Changes,
         Self::Routines,
         Self::Usage,
@@ -113,6 +115,7 @@ impl DrawerTab {
             Self::Files => "files",
             Self::Lead => "lead",
             Self::Jobs => "jobs",
+            Self::Screens => "screens",
             Self::Changes => "changes",
             Self::Routines => "routines",
             Self::Usage => "usage",
@@ -128,6 +131,7 @@ impl DrawerTab {
             Self::Files => "Files",
             Self::Lead => "Lead",
             Self::Jobs => "Jobs",
+            Self::Screens => "Screens",
             Self::Changes => "Changes",
             Self::Routines => "Routines",
             Self::Usage => "Usage",
@@ -1539,7 +1543,7 @@ mod tests {
     fn tab_order_and_docks() {
         assert_eq!(DrawerTab::parse("source"), Some(DrawerTab::Source));
         assert_eq!(DrawerTab::Source.label(), "Source control");
-        assert_eq!(DrawerTab::ALL.len(), 10);
+        assert_eq!(DrawerTab::ALL.len(), 11);
         assert_eq!(
             tab_order_from(Some(&json!(["activity", "nope", "files", "activity"]))),
             vec![
@@ -1547,6 +1551,7 @@ mod tests {
                 DrawerTab::Files,
                 DrawerTab::Lead,
                 DrawerTab::Jobs,
+                DrawerTab::Screens,
                 DrawerTab::Changes,
                 DrawerTab::Routines,
                 DrawerTab::Usage,
@@ -1572,6 +1577,7 @@ mod tests {
                 DrawerTab::Files,
                 DrawerTab::Jobs,
                 DrawerTab::Lead,
+                DrawerTab::Screens,
                 DrawerTab::Changes,
                 DrawerTab::Routines,
                 DrawerTab::Usage,
@@ -1596,6 +1602,7 @@ mod tests {
             vec![
                 DrawerTab::Files,
                 DrawerTab::Jobs,
+                DrawerTab::Screens,
                 DrawerTab::Changes,
                 DrawerTab::Routines,
                 DrawerTab::Usage,

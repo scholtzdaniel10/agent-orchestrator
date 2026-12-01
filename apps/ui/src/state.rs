@@ -59,6 +59,10 @@ pub struct Store {
     pub project_switching: Signal<bool>,
     pub sidebar_filter: Signal<String>,
     pub lead_search_target: Signal<Option<String>>,
+    /// Every screen agents use (open ones first, then the ones that closed lately).
+    pub screens: Signal<Vec<legate_core::ScreenInfo>>,
+    /// The screen the Screens panel shows large, if any.
+    pub focus_screen: Signal<Option<String>>,
 }
 
 pub fn provide_store() -> Store {
@@ -104,6 +108,8 @@ pub fn provide_store() -> Store {
         project_switching: use_signal(|| false),
         sidebar_filter: use_signal(String::new),
         lead_search_target: use_signal(|| None),
+        screens: use_signal(Vec::new),
+        focus_screen: use_signal(|| None),
     };
     use_context_provider(|| store)
 }
@@ -190,10 +196,15 @@ async fn load(mut store: Store) {
     if let Ok(list) = api::list_goals().await {
         store.goals_waiting.set(waiting_ids(&list));
     }
+    if let Ok(list) = api::list_screens().await {
+        store.screens.set(list);
+    }
     store.booted.set(true);
 }
 
 async fn listen(store: Store) {
+    let mut screens = store.screens;
+    let _ = api::on_screens(move |list| screens.set(list)).await;
     let mut jobs = store.jobs;
     let _ = api::on_jobs(move |job| {
         jobs.with_mut(|list| upsert(list, job, |item| &item.id));

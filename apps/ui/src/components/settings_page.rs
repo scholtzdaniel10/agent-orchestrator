@@ -22,6 +22,11 @@ const SECTIONS: &[(&str, &str, &str)] = &[
         "Look, jobs at once and notifications.",
     ),
     ("agents", "Agents", "Sign-in, models and the lead."),
+    (
+        "computer",
+        "Computer use",
+        "Screens agents see and drive: a browser, a desktop.",
+    ),
     ("skills", "Skills", "Plans the agents can follow."),
     (
         "projects",
@@ -393,6 +398,9 @@ pub fn SettingsPage(
                                     }
                                 }
                             }
+                            if id == "computer" || needle_hits(&needle, "Computer use", "browser screen desktop virtual sign in headless headed") {
+                                ComputerRows { prefs: prefs.computer.clone() }
+                            }
                             if id == "skills" {
                                 Row { label: "Your skills".to_string(), help: "Folders of instructions the agents can read.".to_string(),
                                     span { class: "settings-skills",
@@ -699,6 +707,167 @@ fn CrabdLegPicker(plans: Vec<PlanStatus>) -> Element {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Settings, Computer use.
+#[component]
+fn ComputerRows(prefs: legate_core::ComputerPrefs) -> Element {
+    let mut status = use_signal(|| None::<serde_json::Value>);
+    let mut opening = use_signal(|| false);
+    let mut open_error = use_signal(|| None::<String>);
+    let browser_setting = prefs.browser.clone();
+    use_effect(use_reactive!(|browser_setting| {
+        let _ = &browser_setting;
+        spawn(async move {
+            if let Ok(value) = api::computer_status().await {
+                status.set(Some(value));
+            }
+        });
+    }));
+    let save = |key: &str, value: serde_json::Value| {
+        let mut group = serde_json::Map::new();
+        group.insert(key.to_string(), value);
+        save_pref(json!({ "computer": group }));
+    };
+    let found = status
+        .read()
+        .as_ref()
+        .and_then(|value| value["browser"].as_str().map(str::to_string));
+    let virtual_ready = status
+        .read()
+        .as_ref()
+        .is_some_and(|value| value["virtual"]["ready"] == serde_json::Value::Bool(true));
+    let virtual_install = status
+        .read()
+        .as_ref()
+        .and_then(|value| value["virtual"]["install"].as_str().map(str::to_string))
+        .filter(|text| !text.is_empty());
+    let virtual_note = status
+        .read()
+        .as_ref()
+        .and_then(|value| value["virtual"]["note"].as_str().map(str::to_string));
+    let desktop_here = status
+        .read()
+        .as_ref()
+        .is_none_or(|value| value["desktop"] != serde_json::Value::Bool(false));
+    let browser_value = match prefs.browser.as_str() {
+        "auto" | "chrome" | "edge" => prefs.browser.clone(),
+        _ => "path".to_string(),
+    };
+    rsx! {
+        Row { label: "Computer use".to_string(), help: "Jobs may get a screen of their own: a browser, a virtual desktop, or yours. You watch each one live in Screens and can take over.".to_string(),
+            label { class: "settings-check",
+                input {
+                    r#type: "checkbox",
+                    checked: prefs.enabled,
+                    onchange: move |event| save("enabled", json!(event.checked())),
+                }
+                "Jobs may use a computer"
+            }
+        }
+        Row { label: "Screens open".to_string(), help: "In the background, nothing appears in front of you; you can still watch in Screens. Visible opens a real window.".to_string(),
+            FieldSelect {
+                class: "settings-select".to_string(),
+                aria_label: "Screens open".to_string(),
+                value: prefs.default_mode.as_str().to_string(),
+                options: vec![SelectOption::new("background", "In the background"), SelectOption::new("visible", "Visible")],
+                on_change: Callback::new(move |value: String| save("defaultMode", json!(value))),
+            }
+        }
+        Row { label: "Browser".to_string(), help: match &found { Some(path) => format!("Legate's own profile in {path}. Never your everyday one."), None => "Needs Chrome or Edge.".to_string() },
+            FieldSelect {
+                class: "settings-select".to_string(),
+                aria_label: "Browser".to_string(),
+                value: browser_value,
+                options: vec![SelectOption::new("auto", "Chrome, else Edge"), SelectOption::new("chrome", "Chrome"), SelectOption::new("edge", "Edge")],
+                on_change: Callback::new(move |value: String| save("browser", json!(value))),
+            }
+        }
+        Row { label: "Sign-ins".to_string(), help: "Sign in to a site once in Legate's browser, and later jobs find it signed in. Agents never type passwords; they ask you.".to_string(),
+            span { class: "settings-inline",
+                label { class: "settings-check",
+                    input {
+                        r#type: "checkbox",
+                        checked: prefs.keep_sign_ins,
+                        onchange: move |event| save("keepSignIns", json!(event.checked())),
+                    }
+                    "Keep sites signed in"
+                }
+                button {
+                    class: "btn btn-quiet btn-compact",
+                    r#type: "button",
+                    disabled: opening() || !prefs.enabled,
+                    onclick: move |_| {
+                        opening.set(true);
+                        open_error.set(None);
+                        spawn(async move {
+                            if let Err(text) = api::open_screen(legate_core::ScreenKind::Browser, Some(legate_core::ScreenMode::Visible), None).await {
+                                open_error.set(Some(text));
+                            }
+                            opening.set(false);
+                        });
+                    },
+                    if opening() { "Opening…" } else { "Sign in to sites" }
+                }
+            }
+            if let Some(text) = open_error() {
+                p { class: "error-text", "{text}" }
+            }
+        }
+        Row { label: "Virtual desktop".to_string(), help: if cfg!(windows) || status.read().is_some() { "A Linux desktop no one sees, for apps beyond the browser. On Windows it runs in WSL.".to_string() } else { String::new() },
+            if status.read().is_none() {
+                span { class: "hint", "Checking…" }
+            } else if virtual_ready {
+                span { class: "settings-ok", "Ready" }
+            } else {
+                div { class: "settings-stack",
+                    if let Some(note) = virtual_note {
+                        span { class: "hint", "{note}" }
+                    }
+                    if let Some(install) = virtual_install {
+                        span { class: "hint", "To set it up, run this yourself:" }
+                        code { class: "settings-code", "{install}" }
+                    }
+                }
+            }
+        }
+        if desktop_here {
+            Row { label: "Your own desktop".to_string(), help: "The agent moves your real mouse and types on your real keyboard. An orange frame shows while it does.".to_string(),
+                div { class: "settings-stack",
+                    label { class: "settings-check",
+                        input {
+                            r#type: "checkbox",
+                            checked: prefs.allow_desktop,
+                            onchange: move |event| save("allowDesktop", json!(event.checked())),
+                        }
+                        "Jobs may use my desktop"
+                    }
+                    label { class: "settings-check",
+                        input {
+                            r#type: "checkbox",
+                            checked: prefs.pause_on_input,
+                            disabled: !prefs.allow_desktop,
+                            onchange: move |event| save("pauseOnInput", json!(event.checked())),
+                        }
+                        "Pause while I use the mouse or keyboard"
+                    }
+                }
+            }
+        }
+        Row { label: "Screens at once".to_string(), help: "Each one is a browser or a desktop running.".to_string(),
+            FieldSelect {
+                class: "settings-select".to_string(),
+                aria_label: "Screens at once".to_string(),
+                value: prefs.max_screens.to_string(),
+                options: (1..=legate_core::MAX_SCREENS_LIMIT).map(|count| SelectOption::new(count.to_string(), count.to_string())).collect::<Vec<_>>(),
+                on_change: Callback::new(move |value: String| {
+                    if let Ok(count) = value.parse::<u32>() {
+                        save("maxScreens", json!(count));
+                    }
+                }),
             }
         }
     }

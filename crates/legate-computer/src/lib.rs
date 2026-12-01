@@ -8,13 +8,19 @@
 //! small MCP server of its own, and streams every screen to the Screens panel.
 
 pub mod browser;
-mod error;
-pub mod keys;
-pub mod picture;
-mod screen;
-pub mod virtual_display;
+mod browser_js;
+pub mod cdp;
 #[cfg(windows)]
 pub mod desktop;
+mod error;
+pub mod hub;
+pub mod keys;
+mod live;
+pub mod picture;
+mod screen;
+pub mod tools;
+pub mod virtual_display;
 
 pub use error::{ScreenError, ScreenResult};
+pub use hub::{Hub, OpenRequest};
 pub use screen::{Action, Button, Frames, PageInfo, Screen, Shot};

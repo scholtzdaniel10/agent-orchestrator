@@ -14,6 +14,7 @@ It is a **Rust** workspace: a Tauri 2 + Dioxus desktop app and a `legate` comman
 
 - **No API bill for cloud plans.** Legate drives Claude Code, Codex, and the Cursor CLI on subscriptions you already pay for, and routes work by job type and remaining allowance. Coding prefers Grok (on your Cursor plan); planning and review prefer Claude. Local jobs use your own GPU or CPU.
 - **Nothing is a black box.** Every file an agent reads, every edit, and every command appears as it happens, in the app and on the command line.
+- **Agents that can use a computer.** A job can get a screen of its own: Legate's browser, a virtual Linux desktop, or (if you allow it) your desktop. It runs in the background without taking focus, or in a window you watch. Either way you see it live in Screens and can take over at any time. See [Computer use](docs/computer-use.md).
 - **Agentic, with you in charge.** Give a goal and, if you like, a check such as `cargo test`. Legate plans a round, runs agents in parallel worktrees, folds their work together, and runs the check, asking you before every round (unless you pass `--yes`). Triggers start goals on a schedule, or when CI fails, an issue is opened, or your default branch breaks.
 
 |                                 | One agent CLI on its own   | With Legate                                              |
@@ -24,6 +25,7 @@ It is a **Rust** workspace: a Tauri 2 + Dioxus desktop app and a `legate` comman
 | Keep going until the tests pass | You re-prompt              | Goals: rounds you approve, a check after each            |
 | Work that starts itself         | No                         | Triggers: schedules, CI failures, new issues             |
 | Review and merge                | Git by hand                | Diffs per worktree, merge with one click                 |
+| Using a website or an app       | Set up a browser tool yourself | A screen per job, in the background or visible, watched live |
 
 ![A goal, round by round](docs/goal-loop.png)
 
@@ -181,6 +183,7 @@ Top-level fields the app reads and writes:
 | `usageShows` | `left` | Usage meter: `left` or `used` |
 | `leadMode` | `manual` | `manual`, `auto`, or `legit` (LEG IT!) |
 | `cursorModels` | `own` | Cursor model picker: `own` or `all` |
+| `computer` | see [Computer use](docs/computer-use.md) | Screens for jobs: `enabled`, `defaultMode` (`background` or `visible`), `browser` (`auto`, `chrome`, `edge`, or a path), `keepSignIns`, `allowDesktop` (`false`), `pauseOnInput`, `wslDistro`, `maxScreens` (`1`–`8`) |
 | `usageCheck` | `true` | Poll live usage |
 | `offPlans` | `[]` | Plan ids that must not be checked or routed |
 | `localUrl` | `http://127.0.0.1:11434` | Local model server |
@@ -199,7 +202,9 @@ legate status                each plan, and what is running here
 legate plans                 same as status
 legate job "<prompt>" [--type planning|debugging|review|refactor|boilerplate]
                             [--worker auto|claude|codex|cursor|grok|local]
-                            [--access read|edit|full] [--json] [--quiet] [--verbose]
+                            [--access read|edit|full]
+                            [--computer browser|visible-browser|virtual-desktop|my-desktop]
+                            [--json] [--quiet] [--verbose]
 legate jobs [--limit N]
 legate search "<text>" [--limit N] [--json]
 legate show <job-id>
@@ -294,7 +299,8 @@ New interactive Codex terminals work. Automatic session restoration after restar
 - Full access runs shell commands in a job’s worktree without asking — only in folders you trust.
 - **Auto** and **LEG IT!** start the lead’s plans without Run. LEG IT! gives editing jobs full access, lets the lead edit the project and run commands, and opens Claude and Cursor terminals with `bypassPermissions` and `--force`, respectively. The first switch to LEG IT! in each window asks for confirmation.
 - On Windows and Linux, Legate starts jobs one at a time when enough memory is available and stops the newest running job if free memory drops critically low. The desktop app and the `legate` command both use this guard.
-- The lead’s MCP bridge listens on loopback only, with a fresh bearer token each start.
+- The lead’s MCP bridge listens on loopback only, with a fresh bearer token each start. So does each job screen’s MCP server, which closes with its screen.
+- Computer use runs Legate’s own browser profile, never yours. Driving your own desktop is off until you allow it, pauses while you use the mouse or keyboard, and shows a frame while it runs. Agents hand sign-ins, CAPTCHAs and payments to you.
 - The Files panel cannot leave the project or worktree folder.
 
 ## Why the name

@@ -29,6 +29,8 @@ pub fn NewTaskDialog(
     let mut kind = use_signal(|| new_task::DEFAULT_KIND);
     let mut check = use_signal(String::new);
     let mut rounds = use_signal(|| new_task::DEFAULT_ROUNDS as f64);
+    // A background job may work on a screen: "none", "browser", "visible-browser", ...
+    let mut computer = use_signal(|| "none".to_string());
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
     let mut was_open = use_signal(|| false);
@@ -96,8 +98,13 @@ pub fn NewTaskDialog(
                         }
                         NewTaskPlan::Job { job_type, text: prompt, who, access } => {
                             busy.set(true);
+                            let screen = legate_core::ComputerUse::parse_short(&computer()).ok().flatten();
                             spawn(async move {
-                                match api::submit_job(job_type, &prompt, Some(who), Some(access), None).await {
+                                let submitted = match &screen {
+                                    Some(screen) => api::submit_computer_job(job_type, &prompt, Some(who), Some(access), screen).await,
+                                    None => api::submit_job(job_type, &prompt, Some(who), Some(access), None).await,
+                                };
+                                match submitted {
                                     Ok(_) => {
                                         busy.set(false);
                                         on_created.call("job".into());
@@ -252,6 +259,16 @@ pub fn NewTaskDialog(
                                 value: kind().as_str().to_string(),
                                 options: JOB_KINDS.iter().map(|item| SelectOption::new(item.as_str(), item.as_str())).collect::<Vec<_>>(),
                                 on_change: Callback::new(move |value: String| kind.set(new_task::as_kind(&value))),
+                            }
+                        }
+                        div { class: "new-task-field",
+                            span { id: "new-task-computer", "Computer" }
+                            FieldSelect {
+                                aria_describedby: "new-task-computer".to_string(),
+                                aria_label: "Computer".to_string(),
+                                value: computer(),
+                                options: crate::logic::screens::COMPUTER_CHOICES.iter().map(|(value, label)| SelectOption::new(*value, *label)).collect::<Vec<_>>(),
+                                on_change: Callback::new(move |value: String| computer.set(value)),
                             }
                         }
                     }

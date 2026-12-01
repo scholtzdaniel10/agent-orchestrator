@@ -59,7 +59,9 @@ impl Scale {
 /// Check that a point is inside the agent picture.
 pub fn check_point(x: f64, y: f64, size: (u32, u32)) -> ScreenResult<()> {
     if !x.is_finite() || !y.is_finite() {
-        return Err(ScreenError::Invalid("coordinates must be numbers".to_string()));
+        return Err(ScreenError::Invalid(
+            "coordinates must be numbers".to_string(),
+        ));
     }
     if x < 0.0 || y < 0.0 || x > f64::from(size.0) || y > f64::from(size.1) {
         return Err(ScreenError::Invalid(format!(
@@ -125,14 +127,21 @@ pub struct Raw<'a> {
 
 /// Crop `region` (`x0, y0, x1, y1` in the raw picture's pixels, or the whole picture), scale it
 /// to `out` with an area average, and encode it as a JPEG.
-pub fn encode(raw: &Raw<'_>, region: Option<[u32; 4]>, out: (u32, u32), quality: u8) -> ScreenResult<Shot> {
+pub fn encode(
+    raw: &Raw<'_>,
+    region: Option<[u32; 4]>,
+    out: (u32, u32),
+    quality: u8,
+) -> ScreenResult<Shot> {
     let [x0, y0, x1, y1] = region.unwrap_or([0, 0, raw.width, raw.height]);
     let (x1, y1) = (x1.min(raw.width), y1.min(raw.height));
     if x1 <= x0 || y1 <= y0 {
         return Err(ScreenError::Invalid("the region is empty".to_string()));
     }
     if raw.pixels.len() < raw.stride * raw.height as usize {
-        return Err(ScreenError::Failed("the captured picture is short".to_string()));
+        return Err(ScreenError::Failed(
+            "the captured picture is short".to_string(),
+        ));
     }
     let (out_w, out_h) = (out.0.max(1), out.1.max(1));
     let (src_w, src_h) = (f64::from(x1 - x0), f64::from(y1 - y0));
@@ -141,11 +150,17 @@ pub fn encode(raw: &Raw<'_>, region: Option<[u32; 4]>, out: (u32, u32), quality:
     for oy in 0..out_h {
         let sy0 = f64::from(y0) + src_h * f64::from(oy) / f64::from(out_h);
         let sy1 = f64::from(y0) + src_h * f64::from(oy + 1) / f64::from(out_h);
-        let (ry0, ry1) = (sy0.floor() as u32, (sy1.ceil() as u32).max(sy0.floor() as u32 + 1).min(y1));
+        let (ry0, ry1) = (
+            sy0.floor() as u32,
+            (sy1.ceil() as u32).max(sy0.floor() as u32 + 1).min(y1),
+        );
         for ox in 0..out_w {
             let sx0 = f64::from(x0) + src_w * f64::from(ox) / f64::from(out_w);
             let sx1 = f64::from(x0) + src_w * f64::from(ox + 1) / f64::from(out_w);
-            let (rx0, rx1) = (sx0.floor() as u32, (sx1.ceil() as u32).max(sx0.floor() as u32 + 1).min(x1));
+            let (rx0, rx1) = (
+                sx0.floor() as u32,
+                (sx1.ceil() as u32).max(sx0.floor() as u32 + 1).min(x1),
+            );
             let (mut r, mut g, mut b, mut n) = (0u32, 0u32, 0u32, 0u32);
             // Sample at most a 4x4 grid inside the source box: fast, and smooth enough.
             let step_y = ((ry1 - ry0) / 4).max(1);
@@ -174,7 +189,12 @@ pub fn encode(raw: &Raw<'_>, region: Option<[u32; 4]>, out: (u32, u32), quality:
     let mut jpeg = Vec::new();
     let encoder = jpeg_encoder::Encoder::new(&mut jpeg, quality);
     encoder
-        .encode(&rgb, out_w as u16, out_h as u16, jpeg_encoder::ColorType::Rgb)
+        .encode(
+            &rgb,
+            out_w as u16,
+            out_h as u16,
+            jpeg_encoder::ColorType::Rgb,
+        )
         .map_err(ScreenError::failed)?;
     Ok(Shot {
         jpeg,
@@ -211,7 +231,11 @@ mod tests {
         let mut pixels = Vec::new();
         for _ in 0..2 {
             for x in 0..4 {
-                pixels.extend_from_slice(if x < 2 { &[0, 0, 255, 255] } else { &[255, 0, 0, 255] });
+                pixels.extend_from_slice(if x < 2 {
+                    &[0, 0, 255, 255]
+                } else {
+                    &[255, 0, 0, 255]
+                });
             }
         }
         let raw = Raw {

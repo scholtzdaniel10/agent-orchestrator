@@ -74,7 +74,9 @@ const MAX_WAIT_SECONDS: f64 = 300.0;
 const ISO_MS: &[FormatItem<'static>] =
     format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z");
 
-const JOB_FIELDS: &[&str] = &["title", "type", "access", "worker", "prompt", "computer", "url"];
+const JOB_FIELDS: &[&str] = &[
+    "title", "type", "access", "worker", "prompt", "computer", "url",
+];
 
 /// Which lead tools to publish.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -493,6 +493,7 @@ impl Lead {
                 access: Some(job.access),
                 title: Some(job.title.clone()),
                 lead_message: Some(message_id.to_string()),
+                computer: job.computer.clone(),
                 ..JobRequest::default()
             }) {
                 Ok(record) => started.push(record),

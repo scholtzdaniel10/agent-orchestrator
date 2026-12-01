@@ -306,7 +306,12 @@ mod tests {
 
     #[test]
     fn short_forms_read_back() {
-        for short in ["browser", "visible-browser", "virtual-desktop", "my-desktop"] {
+        for short in [
+            "browser",
+            "visible-browser",
+            "virtual-desktop",
+            "my-desktop",
+        ] {
             let use_ = ComputerUse::parse_short(short).unwrap().unwrap();
             assert_eq!(use_.short(), short);
         }

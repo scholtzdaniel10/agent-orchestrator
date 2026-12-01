@@ -16,7 +16,9 @@ pub struct Mods {
 impl Mods {
     /// The Chrome DevTools Protocol bit mask: Alt 1, Ctrl 2, Meta 4, Shift 8.
     pub fn cdp(self) -> i64 {
-        i64::from(self.alt) | (i64::from(self.ctrl) << 1) | (i64::from(self.meta) << 2)
+        i64::from(self.alt)
+            | (i64::from(self.ctrl) << 1)
+            | (i64::from(self.meta) << 2)
             | (i64::from(self.shift) << 3)
     }
 
@@ -28,7 +30,9 @@ impl Mods {
         let mut mods = Self::default();
         for name in names {
             if !mods.set(name) {
-                return Err(ScreenError::Invalid(format!("unknown modifier key: {name}")));
+                return Err(ScreenError::Invalid(format!(
+                    "unknown modifier key: {name}"
+                )));
             }
         }
         Ok(mods)

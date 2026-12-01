@@ -56,7 +56,10 @@ pub enum ToolReply {
 pub enum ToolContent {
     Text(String),
     /// `data` is base64; `mime_type` is for example `image/jpeg`.
-    Image { data: String, mime_type: String },
+    Image {
+        data: String,
+        mime_type: String,
+    },
 }
 
 enum InputSchema {

@@ -16,8 +16,8 @@ use crate::components::SearchDialog;
 use crate::components::{
     ChangesTab, CrabdForehead, CrabdLegs, CrabdShape, ErrorBoundary, FilesPanel, FlowView,
     GoalsPanel, HistoryPanel, JobsPanel, LeadChat, MenuEntry, NewTaskDialog, PlaceSwitch,
-    ProjectBar, Routines, SettingsPage, SetupScreen, SidebarMenu, SourceControlPanel, Star,
-    TabIcon, TerminalWindow, UsageMeter, WindowBar, WindowControls, Workers, drag_window,
+    ProjectBar, Routines, ScreensPanel, SettingsPage, SetupScreen, SidebarMenu, SourceControlPanel,
+    Star, TabIcon, TerminalWindow, UsageMeter, WindowBar, WindowControls, Workers, drag_window,
 };
 use crate::logic::agent_tabs::agent_jobs;
 use crate::logic::flow_events::FlowEvent;
@@ -382,6 +382,11 @@ pub fn App() -> Element {
                                         span { "{tab.label()}" }
                                         if tab == DrawerTab::Jobs && running + queued > 0 {
                                             span { class: "command-count", "{running + queued}" }
+                                        }
+                                        if tab == DrawerTab::Screens && crate::logic::screens::waiting_for_person(&store.screens.read()) > 0 {
+                                            span { class: "command-count is-asking", aria_label: "An agent is waiting for you", "!" }
+                                        } else if tab == DrawerTab::Screens && crate::logic::screens::open_count(&store.screens.read()) > 0 {
+                                            span { class: "command-count", "{crate::logic::screens::open_count(&store.screens.read())}" }
                                         }
                                         if tab == DrawerTab::Goals && !store.goals_waiting.read().is_empty() {
                                             span { class: "command-count", "{store.goals_waiting.read().len()}" }
@@ -995,6 +1000,13 @@ fn TabBody(tab: String, frame: LayoutState, #[props(default = true)] shown: bool
             on_select: Callback::new(move |id: Option<String>| store.selected_change.set(id)),
             on_open_here: Callback::new(move |(provider, id): (ProviderId, String)| {
                 open_terminal(store, provider.as_str().into(), Some(id), None);
+            }),
+        } },
+        "screens" => rsx! { ScreensPanel {
+            on_show_job: Callback::new(move |id: String| {
+                store.selected_job.set(Some(id.clone()));
+                store.show_job.set(Some((id, js_sys::Date::now() as i64)));
+                store.drawer_tab.set("jobs".into());
             }),
         } },
         "routines" => rsx! { Routines {

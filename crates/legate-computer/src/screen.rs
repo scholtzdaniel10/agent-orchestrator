@@ -97,7 +97,13 @@ impl Action {
     /// A few words for the Screens panel: "Clicked at 640, 212".
     pub fn describe(&self) -> String {
         match self {
-            Self::Click { x, y, count, button, .. } => {
+            Self::Click {
+                x,
+                y,
+                count,
+                button,
+                ..
+            } => {
                 let what = match (button, count) {
                     (Button::Right, _) => "Right-clicked",
                     (Button::Middle, _) => "Middle-clicked",
@@ -116,7 +122,10 @@ impl Action {
             Self::MouseUp { .. } => "Released the mouse button".to_string(),
             Self::Type { text } => {
                 let count = text.chars().count();
-                format!("Typed {count} character{}", if count == 1 { "" } else { "s" })
+                format!(
+                    "Typed {count} character{}",
+                    if count == 1 { "" } else { "s" }
+                )
             }
             Self::Key { combo } => format!("Pressed {combo}"),
             Self::HoldKey { combo, .. } => format!("Held {combo}"),
@@ -187,6 +196,12 @@ pub trait Screen: Send + Sync {
     /// person's own desktop can tell).
     fn person_active(&self) -> bool {
         false
+    }
+
+    /// How long ago the person last used their own mouse or keyboard, when they have since the
+    /// screen's last action. `None` when they have not (or the screen cannot tell).
+    fn person_input_age(&self) -> Option<std::time::Duration> {
+        None
     }
 
     /// Start a program on the screen (the virtual desktop only).
