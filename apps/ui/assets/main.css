@@ -153,6 +153,24 @@
   --selected: color-mix(in srgb, var(--brand) 13%, var(--inset));
 }
 
+/* Teal dots on near-black; field.js draws the Lead as a ringed planet with agent moons. */
+:root[data-theme='orbit'] {
+  color-scheme: dark;
+  --bg: rgb(4, 7, 9);
+  --brand: rgb(44, 208, 156);
+  --text: rgb(198, 240, 226);
+  --ray: rgb(140, 255, 214);
+  --on-accent: rgb(2, 16, 12);
+  --signal: rgb(240, 214, 110);
+  --bad: rgb(255, 120, 110);
+  --diff-add: rgb(140, 255, 214);
+  --diff-del: rgb(255, 120, 110);
+  --bot-claude: rgb(255, 168, 96);
+  --bot-cursor: rgb(96, 176, 255);
+  --bot-grok: rgb(206, 150, 255);
+  --selected: color-mix(in srgb, var(--brand) 12%, var(--inset));
+}
+
 :root[data-theme='graphite'] {
   color-scheme: dark;
   --bg: rgb(18, 18, 18);
