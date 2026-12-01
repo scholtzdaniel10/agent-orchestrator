@@ -8,6 +8,7 @@ pub mod ids;
 pub mod images;
 pub mod job;
 pub mod paths;
+pub mod proof;
 pub mod rules;
 pub mod search;
 pub mod settings;
@@ -22,6 +23,10 @@ pub use api::{
 pub use ids::{IdHit, IdItem, resolve_id};
 pub use job::{JobRecord, JobStatus, JobStep, JobStepStatus};
 pub use paths::{EnvVars, Platform, data_dir, legacy_data_dir, resolve_project};
+pub use proof::{
+    ChecksState, Proof, ProofCheck, SkipMark, TestGuard, asks_for_tests, guard_line, is_test_path,
+    suggest_checks, test_guard,
+};
 pub use rules::{DEFAULT_MAX_PARALLEL, DEFAULT_PACE, RulesError, load_rules};
 pub use search::{DEFAULT_SEARCH_LIMIT, SearchHit, SearchKind, SearchQuery, SnippetPart};
 pub use settings::{DEFAULT_UI_SCALE, Settings, SettingsError, UI_SCALES, is_valid_model};
