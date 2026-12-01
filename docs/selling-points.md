@@ -1,134 +1,114 @@
-# Three things only Legate does
+# Agents say done. Legate proves it.
 
-Parallel agents in git worktrees are now standard: Claude Code, the Codex app and Cursor 3 all ship
-them inside their own vendor. Omnigent (Databricks, June 2026) also drives several CLIs on your
-subscriptions. Legate needs reasons to pick it that those don't have. This plan adds three, in the
-order they will be built.
+Developers use coding agents but do not trust what they hand back. About 84% use AI tools and
+about 29–33% trust the output (Stack Overflow 2026); the top complaint is code that is "almost
+right". Review is now the slowest step: agent pull requests wait 5.3× longer for a reviewer and are
+accepted 32.7% of the time, against 84.4% for human ones (LinearB 2026). Agents also report success
+they did not earn: they edit tests, hard-code expected output and say "all tests pass" when they do
+not. What reliably helps is a check the agent cannot touch.
 
-**The pitch:** _Legate makes your AI plans last. It spends each plan before it resets, gives every
-agent tools that cut tokens, and has a second vendor check every change. Native on Windows._
+Legate is in a position no single-vendor tool is in:
 
----
+- It owns the worktree and the process, so it can run the checks itself instead of trusting the
+  agent's word.
+- It knows the base the worktree started from, so it can see every change to the tests.
+- It drives several vendors on plans the person already pays for, so a second opinion can come from
+  a different vendor without an API bill.
 
-## 1. Spare allowance: work that waits for allowance that would expire
+**The pitch:** _Agents say done. Legate proves it. Every change comes with tests Legate ran itself, a
+guard on your tests, and a second vendor's review, on the AI plans you already pay for._
 
-### What exists
-
-The router already scores a plan higher when its allowance is about to reset unused
-(`at_risk` in `crates/legate-router/src/usage.rs`: slack ≥ `pace.atRiskSlack` and less than
-`pace.atRiskLeft` of the window left, with more than 10% still unused). That only helps a job that
-happens to be sent at that moment. If nobody sends one, the allowance is lost.
-
-### What it adds
-
-A **Spare allowance** queue: jobs you would like done, but not at the cost of allowance you need.
-
-- Any routine, job or goal round can be marked **When spare**. Instead of starting, it waits in the
-  queue (stored with the jobs, status `waiting-spare`).
-- A plan that turns `at_risk` pulls from the queue: the router picks the first queued job whose
-  rule order includes that plan, and starts it on that plan only. One job at a time per plan, so a
-  plan that recovers is not drained.
-- Suggested spare work ships as routines the person can switch on: "Review the last day's commits",
-  "Add tests for files changed this week", "Update the README for this week's changes".
-- Usage shows it: _"Claude: about 40% will reset unused in 1h 50m. 2 jobs are waiting for spare
-  allowance."_ with **Run one now**.
-- The CLI: `legate job "…" --when-spare`, and `legate spare` lists the queue.
-
-### Not doing
-
-- No starting work the person did not ask for. Everything in the queue was put there by them.
-- No guessing for Codex: it reports no quota, so it never counts as `at_risk`.
-
-### Done when
-
-- Router unit tests: a queued spare job starts on a plan only when it turns `at_risk`, never on a
-  plan that is fine, and never two at once on one plan.
-- A test copy: a plan forced `at_risk` with a fake reading starts the queued job; the Usage line
-  appears.
+This plan builds **Proof** first. Spare allowance and the token toolkit follow as supporting features.
 
 ---
 
-## 2. A second vendor checks every change
+## 1. Proof (the headline)
 
-### What exists
+Every worktree change gets a **Proof card**, built after an editing job finishes (access `edit` or
+`full`) and rebuilt when the worktree changes again.
 
-Review jobs route to Claude first. Routines can follow a finished job of a given type
-(`Routine.after` in `crates/legate-lead/src/routines.rs`). Nothing reviews a change by default, and
-a review may land on the same vendor that wrote it.
+```
+Proof                                              copied to PR ✓
+  Asked     Add a --name flag and a test
+  Changed   3 files  +41 −8
+  Checks    ✓ cargo test (Legate ran it, 38 s)      ✓ cargo clippy
+  Tests     ✓ No test was changed or skipped        (or: ⚠ 2 tests edited, 1 skip added)
+  Review    ✓ Checked by Codex: LGTM                (or: 2 issues, listed)
+```
 
-### What it adds
+### 1a. Checks Legate runs itself
 
-**Cross-check**: when an editing job (access `edit` or `full`) finishes with a change, Legate starts a
-read-only review of that change on a **different plan** than the one that wrote it.
+- Each project has a **Checks** list next to its setup commands (Settings → Projects). Legate
+  suggests one from the project: `cargo test` for `Cargo.toml`, the `test` script for
+  `package.json`, `pytest` for `pyproject.toml`/`pytest.ini`, `go test ./...` for `go.mod`. The
+  person can edit or clear it.
+- When an editing job finishes, Legate runs the checks in that job's worktree with the goal check
+  runner (`run_goal_check`: 20 minute limit, 200 KB output cap). The result is stored with the
+  change: command, exit code, duration, output tail.
+- The agent's own claims are never used. The card says "Legate ran it".
+- A check runs again after a later job in the same worktree, or on **Run checks**.
 
-- Vendor groups: Claude, Codex, Cursor (Cursor and Grok share a plan, so Grok's work is never
-  checked by Cursor), Local. The reviewer is the best-scoring plan for `review` outside the writer's
-  group; with none available the change says _"Not cross-checked: no other plan available."_
-- The prompt is fixed and short: the original request, the diff, and "Report problems in this
-  change: bugs, missed cases, broken tests. Say LGTM if there are none. Do not edit files."
-- The result is attached to the change: Review shows **Checked by Claude: 2 issues** with the
-  findings above the diff, and Merge asks once if issues were found.
-- Settings → Agents: **Cross-check changes**: Off / Ask / Always (default: Ask, which adds a
-  **Cross-check** button on each change instead of running on its own, so nothing spends allowance
-  by surprise).
-- Cross-checks use Spare allowance when the setting says so.
+### 1b. Test guard
+
+From `git diff <base>...<worktree>`, Legate lists changes to test files:
+
+- Test files: paths under `tests/`, `test/`, `__tests__/`, `spec/`, and names like `*_test.*`,
+  `*.test.*`, `*.spec.*`, `test_*.py`, `*_tests.rs`. Rust inline tests (`#[cfg(test)]` blocks) count
+  when the changed lines are inside one.
+- Flags: tests **deleted**, tests **edited**, and **skips added** in added lines (`#[ignore]`,
+  `.skip(`, `xit(`, `xdescribe(`, `@pytest.mark.skip`, `@unittest.skip`, `t.Skip(`).
+- **Added** tests are fine and shown as such.
+- When the request asked for test changes (it mentions test, tests, spec), edits are shown, not
+  flagged.
+- No blocking in the first version: the card says what happened, and Merge asks once when there are
+  flags.
+
+### 1c. Second opinion from another vendor
+
+- Vendor groups: Claude, Codex, Cursor (Cursor and Grok share one plan), Local. The reviewer is the
+  best-scoring available plan for `review` outside the writer's group. With none, the card says
+  "No second opinion: no other plan is available."
+- A read-only `review` job with a fixed prompt: the original request, the diff, the check results,
+  and "Report problems in this change: bugs, missed cases, tests that do not test the change. Say
+  LGTM if there are none. Do not edit files."
+- **Settings → Agents → Second opinion:** Off, **Ask** (default: a button on the card, so nothing
+  spends allowance by surprise), or Always.
+
+### 1d. Where it shows
+
+- **Review** (beside the terminals) and **Changes**: the card above the diff.
+- **Copy proof**: the card as Markdown, for a pull request description. `legate pr` adds it on its
+  own.
+- **CLI:** `legate proof <change-id>` prints the card; `--json` for scripts.
+- **Lead:** reports name the proof ("checks passed, Codex found 1 issue") instead of repeating the
+  worker's claims.
 
 ### Done when
 
-- Tests: the reviewer is never in the writer's group; with only one group available the change is
-  marked not cross-checked; the review job is read-only.
-- A real run: a Grok edit job gets a Claude review attached to its change.
+- Unit tests: suggested checks per project type; test-file and skip detection on fixture diffs (Rust,
+  TS, Python, Go); reviewer never in the writer's group; the review job is read-only.
+- A real run on a throwaway repo: a Grok edit job's card shows Legate's own `cargo test`, the test
+  guard, and a Codex or Claude review.
+- A planted case: a job that deletes a failing test gets flagged.
 
 ---
 
-## 3. The Legate toolkit: fewer tokens for every agent
+## 2. Spare allowance (supporting)
 
-### What exists
+The router already prefers a plan whose allowance is about to reset unused (`at_risk`), but only
+for jobs sent at that moment. A **When spare** queue holds jobs, routines and second opinions that
+run only when a plan turns `at_risk`: one at a time per plan, never on a plan that is fine. Usage
+says "Claude: about 40% will reset unused in 1h 50m. 2 jobs are waiting." Codex reports no quota,
+so it never counts. CLI: `legate job "…" --when-spare`, `legate spare`.
 
-Workers get no tools from Legate: Claude runs with `--strict-mcp-config` and no config, Codex with
-`mcp_servers={}`. Only the Lead gets Legate's MCP bridge. Local models (`liteagent`) have four basic
-tools.
+## 3. The Legate toolkit (supporting)
 
-### Evidence behind the choice
-
-- Code navigation by symbols (language servers, tree-sitter code graphs) cut agent tokens 15–66%
-  in the more careful public tests (Serena, CodeGraph, Codebase-Memory). Grep-and-read is what
-  burns context.
-- Code Mode (the model writes one script against a typed API) wins with many tools or
-  data-heavy chains, and loses with under about ten tools. So it is a layer on top, not the core.
-
-### What it adds
-
-A per-job MCP server, **legate-tools**, on the same loopback bridge the Lead uses, with a token that
-only opens that job's worktree. Given to Claude, Codex, Cursor and Grok workers through each CLI's
-own MCP flag, and to `liteagent` directly.
-
-| Tool | What it returns |
-| --- | --- |
-| `outline(path)` | The symbols in a file (functions, types, methods) with line ranges, from tree-sitter |
-| `find_symbol(name)` | Where a symbol is defined, across the worktree |
-| `references(name)` | Where it is used |
-| `read_symbol(name)` | Just that symbol's source, not the whole file |
-| `diagnostics(path)` | Compiler or language-server errors after an edit, when a server is available |
-| `run(script)` | Code Mode: a short JavaScript program (QuickJS, through `rquickjs`) calling the tools above plus `read`, `search` and `test`, returning only what the script prints |
-
-- Every call inside a script still appears in Activity as its own step.
-- Sandbox: the job's worktree only, 10 s and 64 MB per script, output capped like local shell
-  commands, no network.
-- A bundled skill (`legate-toolkit`) tells each CLI when the tools beat grep.
-- Languages first: Rust, TypeScript/JavaScript, Python (tree-sitter grammars), then more.
-
-### Proof before the claim
-
-A benchmark in `crates/liteagent` style: the same 10 tasks on this repository, each run with and
-without legate-tools, on Claude and on Grok, counting turns and tokens from each CLI's own usage
-events. The README claims a number only after this runs, and states the method.
-
-### Done when
-
-- Unit tests for each tool on fixture repos (Rust, TS, Python).
-- Each CLI lists and calls the tools in a real job.
-- The benchmark runs and its result is written to `docs/toolkit-benchmark.md`.
+Workers get no tools from Legate today. A per-job MCP server, **legate-tools**, on the Lead's
+loopback bridge and opening only that job's worktree, gives every CLI and `liteagent`: `outline`,
+`find_symbol`, `references`, `read_symbol` (tree-sitter), `diagnostics`, and `run(script)` (Code
+Mode in QuickJS: 10 s, 64 MB, no network, every inner call shown in Activity). Public tests put
+symbol navigation at 15–66% fewer tokens; Legate claims a number only after its own benchmark on
+this repository.
 
 ---
 
@@ -136,11 +116,17 @@ events. The README claims a number only after this runs, and states the method.
 
 | Step | Size | Ships as |
 | --- | --- | --- |
-| 1. Spare allowance | about a day | its own PR |
-| 2. Cross-check | about a day | its own PR |
-| 3a. legate-tools: tree-sitter tools for `liteagent` + benchmark harness | 2–3 days | PR |
-| 3b. legate-tools over MCP for the CLIs + skill | about 2 days | PR |
-| 3c. `run(script)` Code Mode + benchmark result | about 2 days | PR |
+| 1a + 1b. Checks Legate runs, test guard, Proof card | about 2 days | PR |
+| 1c + 1d. Second opinion, copy to PR, CLI, Lead reports | about 1–2 days | PR |
+| 2. Spare allowance | about a day | PR |
+| 3. Toolkit, in three PRs, with its benchmark | about 6 days | PRs |
 
 Each step keeps `cargo fmt`, `clippy -D warnings` and the workspace tests green, and adds tests for
 what it changes.
+
+## Sources
+
+Stack Overflow 2026 survey (via byteiota, aioapex), LinearB 2026 benchmarks, Harvard study on
+review load (via complexdiscovery), Anthropic Code Review launch (TechCrunch), reward-hacking
+write-ups (Handshake, digitalapplied, btsavvy), Omnigent docs and reviews, Claude Code, Codex app
+and Cursor 3 guides, the token-consumption benchmark and arXiv 2608.13568 on language servers.
