@@ -615,6 +615,9 @@ pub struct ChangeSet {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<SetupState>,
+    /// What Legate found about this change: checks it ran and a guard on the tests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<crate::proof::Proof>,
 }
 
 /// The folder jobs and terminals work in.

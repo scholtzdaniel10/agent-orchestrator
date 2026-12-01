@@ -10306,3 +10306,108 @@ input, textarea {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
+
+/* Proof: what Legate found about a change, above its diff. */
+.proof-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-8) 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--inset);
+  min-width: 0;
+}
+
+.proof-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-8);
+}
+
+.proof-title {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.proof-head .proof-quiet {
+  flex: 1;
+  min-width: 0;
+}
+
+.proof-quiet {
+  color: var(--muted);
+}
+
+.proof-rows {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-4) 12px;
+  margin: 0;
+}
+
+.proof-rows dt {
+  color: var(--muted);
+}
+
+.proof-rows dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.proof-asked {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+
+.proof-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.proof-ok {
+  color: var(--diff-add);
+}
+
+.proof-flag {
+  color: var(--warn);
+}
+
+.proof-ok code,
+.proof-flag code,
+.proof-ok .proof-quiet,
+.proof-flag .proof-quiet {
+  color: var(--text);
+}
+
+.proof-ok .proof-quiet,
+.proof-flag .proof-quiet {
+  color: var(--muted);
+}
+
+.proof-output summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.proof-output pre {
+  max-height: 240px;
+  margin: var(--space-4) 0 0;
+  padding: var(--space-6);
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--deep);
+  color: var(--text);
+  white-space: pre-wrap;
+}

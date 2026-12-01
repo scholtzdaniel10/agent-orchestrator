@@ -1,4 +1,5 @@
-//! Saved jobs and the commands a new worktree runs. Matches `Routines.tsx`.
+//! Saved jobs, the commands a new worktree runs, and the checks Legate runs after an editing
+//! job. Matches `Routines.tsx`.
 
 use dioxus::prelude::*;
 use legate_core::{JobAccess, JobRecord, JobType, PROVIDERS};
@@ -22,6 +23,11 @@ struct Draft {
 #[component]
 pub fn Routines(project: String, on_run: Callback<JobRecord>) -> Element {
     let mut commands = use_signal(String::new);
+    let mut checks = use_signal(String::new);
+    let mut checks_suggested = use_signal(|| false);
+    let mut checks_error = use_signal(|| None::<String>);
+    let mut checks_saving = use_signal(|| false);
+    let mut checks_saved = use_signal(|| false);
     let mut routines = use_signal(Vec::<Routine>::new);
     let mut draft = use_signal(|| None::<Draft>);
     let mut form_error = use_signal(|| None::<String>);
@@ -42,6 +48,13 @@ pub fn Routines(project: String, on_run: Callback<JobRecord>) -> Element {
                 Ok(lines) => commands.set(lines.join("\n")),
                 Err(text) => setup_error.set(Some(text)),
             }
+            match api::get_project_checks().await {
+                Ok(found) => {
+                    checks.set(found.commands.join("\n"));
+                    checks_suggested.set(found.suggested);
+                }
+                Err(text) => checks_error.set(Some(text)),
+            }
             match api::list_routines().await {
                 Ok(list) => routines.set(list),
                 Err(text) => load_error.set(Some(text)),
@@ -56,6 +69,13 @@ pub fn Routines(project: String, on_run: Callback<JobRecord>) -> Element {
     let editing = draft.read().clone();
     let load_notice = load_error.read().clone();
     let setup_notice = setup_error.read().clone();
+    let checks_notice = checks_error.read().clone();
+    let checks_too_long = checks
+        .read()
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .count()
+        > 5;
     let run_notice = run_error.read().clone();
     let form_notice = form_error.read().clone();
 
@@ -106,6 +126,64 @@ pub fn Routines(project: String, on_run: Callback<JobRecord>) -> Element {
                     p { class: "error-text", role: "alert", "At most 5 commands, one per line." }
                 }
                 if let Some(text) = setup_notice {
+                    p { class: "field-error", role: "alert", "{text}" }
+                }
+            }
+            section { class: "routines-setup", aria_label: "Checks",
+                h3 { class: "routines-heading", "Checks" }
+                label { class: "sr-only", r#for: "check-commands", "Check commands" }
+                textarea {
+                    id: "check-commands",
+                    rows: "3",
+                    value: "{checks}",
+                    placeholder: "cargo test",
+                    oninput: move |event| {
+                        checks.set(event.value());
+                        checks_saved.set(false);
+                    },
+                }
+                div { class: "routines-setup-foot",
+                    p { class: "hint",
+                        if checks_suggested() {
+                            "Suggested from this project. "
+                        }
+                        "Legate runs these in the worktree after an editing job and puts the result in the change's Proof. Leave empty for none."
+                    }
+                    button {
+                        class: "btn btn-primary",
+                        r#type: "button",
+                        disabled: checks_saving(),
+                        onclick: move |_| {
+                            if checks_saving() { return; }
+                            let lines: Vec<String> = checks
+                                .read()
+                                .split('\n')
+                                .map(str::trim)
+                                .filter(|line| !line.is_empty())
+                                .take(5)
+                                .map(str::to_string)
+                                .collect();
+                            checks_saving.set(true);
+                            spawn(async move {
+                                match api::set_project_checks(&lines).await {
+                                    Ok(()) => {
+                                        checks.set(lines.join("\n"));
+                                        checks_suggested.set(false);
+                                        checks_saved.set(true);
+                                        checks_error.set(None);
+                                    }
+                                    Err(text) => checks_error.set(Some(text)),
+                                }
+                                checks_saving.set(false);
+                            });
+                        },
+                        if checks_saving() { "Saving…" } else if checks_saved() { "Saved" } else { "Save" }
+                    }
+                }
+                if checks_too_long {
+                    p { class: "error-text", role: "alert", "At most 5 commands, one per line." }
+                }
+                if let Some(text) = checks_notice {
                     p { class: "field-error", role: "alert", "{text}" }
                 }
             }

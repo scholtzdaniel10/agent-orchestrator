@@ -530,6 +530,19 @@ impl AppHandle {
             .await
     }
 
+    pub async fn get_project_checks(&self) -> Result<legate_core::ProjectChecks, AppError> {
+        self.invoke(|world| world.get_project_checks()).await
+    }
+
+    pub async fn set_project_checks(&self, commands: Vec<String>) -> Result<(), AppError> {
+        self.invoke(move |world| world.set_project_checks(commands))
+            .await
+    }
+
+    pub async fn prove_change(&self, id: String) -> Result<(), AppError> {
+        self.invoke(move |world| world.prove_change(id)).await
+    }
+
     pub async fn list_routines(&self) -> Result<Vec<Routine>, AppError> {
         self.invoke(|world| world.list_routines()).await
     }

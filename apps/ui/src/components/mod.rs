@@ -16,6 +16,7 @@ mod model_picker;
 mod new_task_dialog;
 mod place_switch;
 mod project_bar;
+mod proof_card;
 mod review_pane;
 mod rich_text;
 mod routines;

@@ -364,6 +364,15 @@ pub async fn get_project_setup() -> Result<Vec<String>, String> {
 pub async fn set_project_setup(commands: &[String]) -> Result<(), String> {
     call("set_project_setup", &json!({ "commands": commands })).await
 }
+pub async fn get_project_checks() -> Result<legate_core::ProjectChecks, String> {
+    call("get_project_checks", &json!({})).await
+}
+pub async fn set_project_checks(commands: &[String]) -> Result<(), String> {
+    call("set_project_checks", &json!({ "commands": commands })).await
+}
+pub async fn prove_change(id: &str) -> Result<(), String> {
+    call("prove_change", &json!({ "id": id })).await
+}
 pub async fn list_routines() -> Result<Vec<Routine>, String> {
     call("list_routines", &json!({})).await
 }

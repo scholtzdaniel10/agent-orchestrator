@@ -75,10 +75,12 @@ pub(crate) struct Flight {
 #[derive(Clone)]
 pub(crate) struct ChangePush {
     events: broadcast::Sender<AppEvent>,
-    store: Rc<Store>,
-    root: PathBuf,
-    project: Rc<RefCell<String>>,
+    pub(crate) store: Rc<Store>,
+    pub(crate) root: PathBuf,
+    pub(crate) project: Rc<RefCell<String>>,
     tracker: Rc<RefCell<SetupTracker>>,
+    /// Changes whose proof is being built.
+    pub(crate) proving: Rc<RefCell<HashMap<String, crate::proof::Proving>>>,
 }
 
 impl ChangePush {
@@ -112,7 +114,7 @@ impl ChangePush {
             .collect::<Vec<_>>();
         let tracker = Rc::clone(&self.tracker);
         let trees_for_folder = Worktrees::new(&self.root);
-        merge_listed_changes(
+        let mut changes = merge_listed_changes(
             &listed,
             &ids,
             &names,
@@ -123,7 +125,19 @@ impl ChangePush {
                     .unwrap_or_default()
             },
             move |id| tracker.borrow().get(id),
-        )
+        );
+        for change in &mut changes {
+            let mut proof = crate::proof::stored_proof(&self.store, &change.id);
+            // Left running when Legate last quit, or stopped some other way.
+            if let Some(found) = proof.as_mut()
+                && found.checks_state == legate_core::ChecksState::Running
+                && !self.proving.borrow().contains_key(&change.id)
+            {
+                found.checks_state = legate_core::ChecksState::Stopped;
+            }
+            change.proof = proof;
+        }
+        changes
     }
 }
 
@@ -516,6 +530,7 @@ async fn boot(
         root: worktrees_dir.clone(),
         project: Rc::clone(&project),
         tracker: Rc::clone(&setup_tracker),
+        proving: Rc::default(),
     };
     let on_changes = change_push.clone();
     let orch = Orchestrator::new(OrchestratorOpts {
@@ -697,6 +712,12 @@ async fn boot(
         }
         if job.status == JobStatus::Done && here {
             job_routines.on_job_finished(&job);
+            if let Some(change) = job.change.clone()
+                && (matches!(job.access, Some(JobAccess::Edit | JobAccess::Full))
+                    || job.edit == Some(true))
+            {
+                job_push.prove(change, Some(job.id.clone()), Some(job.prompt.clone()));
+            }
         }
         let plans = plan_list(&job_orch, &job_settings.borrow(), &job_store);
         let _ = job_events.send(AppEvent::Plans(plans));

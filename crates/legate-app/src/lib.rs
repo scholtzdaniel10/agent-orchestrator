@@ -18,6 +18,7 @@ mod handle;
 mod options;
 mod paths;
 mod plugins;
+mod proof;
 mod session;
 mod usage;
 mod watchdog;

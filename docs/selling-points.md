@@ -1,0 +1,132 @@
+# Agents say done. Legate proves it.
+
+Developers use coding agents but do not trust what they hand back. About 84% use AI tools and
+about 29–33% trust the output (Stack Overflow 2026); the top complaint is code that is "almost
+right". Review is now the slowest step: agent pull requests wait 5.3× longer for a reviewer and are
+accepted 32.7% of the time, against 84.4% for human ones (LinearB 2026). Agents also report success
+they did not earn: they edit tests, hard-code expected output and say "all tests pass" when they do
+not. What reliably helps is a check the agent cannot touch.
+
+Legate is in a position no single-vendor tool is in:
+
+- It owns the worktree and the process, so it can run the checks itself instead of trusting the
+  agent's word.
+- It knows the base the worktree started from, so it can see every change to the tests.
+- It drives several vendors on plans the person already pays for, so a second opinion can come from
+  a different vendor without an API bill.
+
+**The pitch:** _Agents say done. Legate proves it. Every change comes with tests Legate ran itself, a
+guard on your tests, and a second vendor's review, on the AI plans you already pay for._
+
+This plan builds **Proof** first. Spare allowance and the token toolkit follow as supporting features.
+
+---
+
+## 1. Proof (the headline)
+
+Every worktree change gets a **Proof card**, built after an editing job finishes (access `edit` or
+`full`) and rebuilt when the worktree changes again.
+
+```
+Proof                                              copied to PR ✓
+  Asked     Add a --name flag and a test
+  Changed   3 files  +41 −8
+  Checks    ✓ cargo test (Legate ran it, 38 s)      ✓ cargo clippy
+  Tests     ✓ No test was changed or skipped        (or: ⚠ 2 tests edited, 1 skip added)
+  Review    ✓ Checked by Codex: LGTM                (or: 2 issues, listed)
+```
+
+### 1a. Checks Legate runs itself
+
+- Each project has a **Checks** list next to its setup commands (Settings → Projects). Legate
+  suggests one from the project: `cargo test` for `Cargo.toml`, the `test` script for
+  `package.json`, `pytest` for `pyproject.toml`/`pytest.ini`, `go test ./...` for `go.mod`. The
+  person can edit or clear it.
+- When an editing job finishes, Legate runs the checks in that job's worktree with the goal check
+  runner (`run_goal_check`: 20 minute limit, 200 KB output cap). The result is stored with the
+  change: command, exit code, duration, output tail.
+- The agent's own claims are never used. The card says "Legate ran it".
+- A check runs again after a later job in the same worktree, or on **Run checks**.
+
+### 1b. Test guard
+
+From `git diff <base>...<worktree>`, Legate lists changes to test files:
+
+- Test files: paths under `tests/`, `test/`, `__tests__/`, `spec/`, and names like `*_test.*`,
+  `*.test.*`, `*.spec.*`, `test_*.py`, `*_tests.rs`. Rust inline tests (`#[cfg(test)]` blocks) count
+  when the changed lines are inside one.
+- Flags: tests **deleted**, tests **edited**, and **skips added** in added lines (`#[ignore]`,
+  `.skip(`, `xit(`, `xdescribe(`, `@pytest.mark.skip`, `@unittest.skip`, `t.Skip(`).
+- **Added** tests are fine and shown as such.
+- When the request asked for test changes (it mentions test, tests, spec), edits are shown, not
+  flagged.
+- No blocking in the first version: the card says what happened, and Merge asks once when there are
+  flags.
+
+### 1c. Second opinion from another vendor
+
+- Vendor groups: Claude, Codex, Cursor (Cursor and Grok share one plan), Local. The reviewer is the
+  best-scoring available plan for `review` outside the writer's group. With none, the card says
+  "No second opinion: no other plan is available."
+- A read-only `review` job with a fixed prompt: the original request, the diff, the check results,
+  and "Report problems in this change: bugs, missed cases, tests that do not test the change. Say
+  LGTM if there are none. Do not edit files."
+- **Settings → Agents → Second opinion:** Off, **Ask** (default: a button on the card, so nothing
+  spends allowance by surprise), or Always.
+
+### 1d. Where it shows
+
+- **Review** (beside the terminals) and **Changes**: the card above the diff.
+- **Copy proof**: the card as Markdown, for a pull request description. `legate pr` adds it on its
+  own.
+- **CLI:** `legate proof <change-id>` prints the card; `--json` for scripts.
+- **Lead:** reports name the proof ("checks passed, Codex found 1 issue") instead of repeating the
+  worker's claims.
+
+### Done when
+
+- Unit tests: suggested checks per project type; test-file and skip detection on fixture diffs (Rust,
+  TS, Python, Go); reviewer never in the writer's group; the review job is read-only.
+- A real run on a throwaway repo: a Grok edit job's card shows Legate's own `cargo test`, the test
+  guard, and a Codex or Claude review.
+- A planted case: a job that deletes a failing test gets flagged.
+
+---
+
+## 2. Spare allowance (supporting)
+
+The router already prefers a plan whose allowance is about to reset unused (`at_risk`), but only
+for jobs sent at that moment. A **When spare** queue holds jobs, routines and second opinions that
+run only when a plan turns `at_risk`: one at a time per plan, never on a plan that is fine. Usage
+says "Claude: about 40% will reset unused in 1h 50m. 2 jobs are waiting." Codex reports no quota,
+so it never counts. CLI: `legate job "…" --when-spare`, `legate spare`.
+
+## 3. The Legate toolkit (supporting)
+
+Workers get no tools from Legate today. A per-job MCP server, **legate-tools**, on the Lead's
+loopback bridge and opening only that job's worktree, gives every CLI and `liteagent`: `outline`,
+`find_symbol`, `references`, `read_symbol` (tree-sitter), `diagnostics`, and `run(script)` (Code
+Mode in QuickJS: 10 s, 64 MB, no network, every inner call shown in Activity). Public tests put
+symbol navigation at 15–66% fewer tokens; Legate claims a number only after its own benchmark on
+this repository.
+
+---
+
+## Order and size
+
+| Step | Size | Ships as |
+| --- | --- | --- |
+| 1a + 1b. Checks Legate runs, test guard, Proof card | about 2 days | PR |
+| 1c + 1d. Second opinion, copy to PR, CLI, Lead reports | about 1–2 days | PR |
+| 2. Spare allowance | about a day | PR |
+| 3. Toolkit, in three PRs, with its benchmark | about 6 days | PRs |
+
+Each step keeps `cargo fmt`, `clippy -D warnings` and the workspace tests green, and adds tests for
+what it changes.
+
+## Sources
+
+Stack Overflow 2026 survey (via byteiota, aioapex), LinearB 2026 benchmarks, Harvard study on
+review load (via complexdiscovery), Anthropic Code Review launch (TechCrunch), reward-hacking
+write-ups (Handshake, digitalapplied, btsavvy), Omnigent docs and reviews, Claude Code, Codex app
+and Cursor 3 guides, the token-consumption benchmark and arXiv 2608.13568 on language servers.

@@ -10,6 +10,7 @@ use wasm_bindgen::JsCast;
 
 use super::files_panel::{DiffLineList, bridge_error, document_element};
 use crate::api;
+use crate::components::proof_card::{ProofCard, guard_flagged};
 use crate::components::star::RayBurst;
 use crate::logic::worktree_label::{NamedChange, worktree_label};
 
@@ -113,6 +114,7 @@ pub fn ChangesTab(
     let busy = use_signal(|| false);
     let armed_id = use_signal(|| None::<String>);
     let notice = use_signal(|| None::<Notice>);
+    let mut guard_ok = use_signal(|| None::<String>);
     let mut github_on = use_signal(|| false);
     let merged_ok = use_signal(|| false);
     let mut pr_form = use_signal(|| false);
@@ -237,6 +239,12 @@ pub fn ChangesTab(
     let open_id = merge_id.clone();
     let jobs_for_merge = jobs.clone();
     let merge_flag = busy_flag.clone();
+    let merge_gated = selected.as_ref().is_some_and(guard_flagged);
+    let proof_md = selected
+        .as_ref()
+        .and_then(|item| item.proof.as_ref())
+        .map(|proof| proof.markdown())
+        .unwrap_or_default();
     let discard_flag = busy_flag.clone();
     let workers: Vec<ProviderId> = WORKERS
         .into_iter()
@@ -372,7 +380,15 @@ pub fn ChangesTab(
                                     class: "btn btn-primary",
                                     disabled: busy() || job_running,
                                     title: if job_running { "job running" } else { "" },
-                                    onclick: move |_| merge_selected(merge_id.clone(), jobs_for_merge.clone(), merge_flag.clone(), busy, notice, armed_id, merged_ok, pr_form, pr_url, pr_error, pr_body, pr_title),
+                                    onclick: move |_| {
+                                        if merge_gated && guard_ok.read().as_deref() != Some(merge_id.as_str()) {
+                                            guard_ok.set(Some(merge_id.clone()));
+                                            let mut notice = notice;
+                                            notice.set(Some(Notice { id: merge_id.clone(), ok: false, text: "This change deletes, skips or edits tests (see Proof). Press Merge again to merge anyway.".to_string() }));
+                                            return;
+                                        }
+                                        merge_selected(merge_id.clone(), jobs_for_merge.clone(), merge_flag.clone(), busy, notice, armed_id, merged_ok, pr_form, pr_url, pr_error, pr_body, pr_title, proof_md.clone())
+                                    },
                                     "Merge"
                                 }
                             }
@@ -405,6 +421,7 @@ pub fn ChangesTab(
                             p { class: "error-text", role: "alert", "{message}" }
                         }
                         if !selected.files.is_empty() {
+                            ProofCard { change: selected.clone() }
                             ul { class: "change-files",
                                 for file in selected.files.iter().cloned() {
                                     li { key: "{file.path}", class: "change-file",
@@ -609,6 +626,7 @@ fn merge_selected(
     mut pr_error: Signal<Option<String>>,
     mut pr_body: Signal<String>,
     mut pr_title: Signal<String>,
+    proof_md: String,
 ) {
     if busy_flag.get() {
         return;
@@ -635,7 +653,7 @@ fn merge_selected(
                     pr_form.set(false);
                     pr_url.set(None);
                     pr_error.set(None);
-                    pr_body.set(String::new());
+                    pr_body.set(proof_md);
                     pr_title.set(title_from_prompt(&prompt));
                 }
             }

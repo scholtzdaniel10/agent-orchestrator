@@ -624,6 +624,7 @@ impl World {
         let tracker = Rc::clone(&self.setup_tracker);
         let project = self.project.borrow().clone();
         let push = self.change_push.clone();
+        push.stop_proving(&id);
         Box::pin(async move {
             terms.close_change(&id).await;
             let result = trees
@@ -632,6 +633,7 @@ impl World {
                 .map_err(git_err)?;
             if result.ok {
                 let _ = store.delete_worktree_name(&id);
+                let _ = store.delete_proof(&id);
                 tracker.borrow_mut().clear(&id);
             }
             push.spawn();
@@ -652,6 +654,7 @@ impl World {
         let tracker = Rc::clone(&self.setup_tracker);
         let project = self.project.borrow().clone();
         let push = self.change_push.clone();
+        push.stop_proving(&id);
         Box::pin(async move {
             terms.close_change(&id).await;
             trees
@@ -659,6 +662,7 @@ impl World {
                 .await
                 .map_err(git_err)?;
             let _ = store.delete_worktree_name(&id);
+            let _ = store.delete_proof(&id);
             tracker.borrow_mut().clear(&id);
             push.spawn();
             Ok(())
@@ -1256,6 +1260,45 @@ impl World {
             Ok(()) => ready(Ok(())),
             Err(err) => ready(Err(AppError::message(err.to_string()))),
         }
+    }
+
+    pub fn get_project_checks(&self) -> Task<legate_core::ProjectChecks> {
+        let project = self.project.borrow().clone();
+        match self.store.get_project_checks(&project) {
+            Ok(Some(commands)) => ready(Ok(legate_core::ProjectChecks {
+                commands,
+                suggested: false,
+            })),
+            Ok(None) => ready(Ok(legate_core::ProjectChecks {
+                commands: crate::proof::suggested_checks(&project),
+                suggested: true,
+            })),
+            Err(err) => ready(Err(AppError::message(err.to_string()))),
+        }
+    }
+
+    pub fn set_project_checks(&self, commands: Vec<String>) -> Task<()> {
+        let value = Value::Array(commands.into_iter().map(Value::String).collect());
+        let commands = match parse_setup_commands(&value) {
+            Ok(commands) => commands,
+            Err(err) => return ready(Err(git_err(err))),
+        };
+        match self
+            .store
+            .set_project_checks(&self.project.borrow(), &commands)
+        {
+            Ok(()) => ready(Ok(())),
+            Err(err) => ready(Err(AppError::message(err.to_string()))),
+        }
+    }
+
+    /// Build the change's proof again: read its diff and run the project's checks.
+    pub fn prove_change(&self, id: String) -> Task<()> {
+        if !is_change_id(&id) {
+            return fail("invalid change id");
+        }
+        self.change_push.prove(id, None, None);
+        ready(Ok(()))
     }
 
     pub fn list_routines(&self) -> Task<Vec<legate_lead::Routine>> {

@@ -485,3 +485,110 @@ async fn project_terminal_listing_keeps_other_project_sessions_available_to_popo
     );
     app.shutdown().await;
 }
+
+/// Asks for the change list until `done` accepts the change's proof.
+async fn wait_proof(
+    app: &AppHandle,
+    change_id: &str,
+    done: impl Fn(&legate_core::Proof) -> bool,
+) -> legate_core::Proof {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+    loop {
+        let changes = app.list_changes().await.expect("changes");
+        if let Some(proof) = changes
+            .into_iter()
+            .find(|item| item.id == change_id)
+            .and_then(|item| item.proof)
+            && done(&proof)
+        {
+            return proof;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "proof for {change_id} never finished"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_job_gets_a_proof_legate_ran_and_a_deleted_test_is_flagged() {
+    let server = serve(false).await;
+    let fixture = Fixture::new();
+    std::fs::create_dir_all(fixture.repo.join("tests")).unwrap();
+    std::fs::write(
+        fixture.repo.join("tests/greeting_test.rs"),
+        "#[test]\nfn hi() {}\n",
+    )
+    .unwrap();
+    git(&fixture.repo, &["add", "tests"]);
+    git(&fixture.repo, &["commit", "-m", "a test"]);
+    fixture.write_settings(&server.url);
+    let app = AppHandle::start(fixture.options()).await.expect("start");
+    // One check that passes and one that fails, both without a toolchain.
+    app.set_project_checks(vec![
+        "git --version".to_string(),
+        "git no-such-command".to_string(),
+    ])
+    .await
+    .expect("set checks");
+
+    let mut rx = app.subscribe();
+    let submitted = app
+        .submit_job(
+            JobType::Debugging,
+            "Write hello.txt",
+            None,
+            Some(JobAccess::Edit),
+            None,
+        )
+        .await
+        .expect("submit");
+    let finished = wait_done(&mut rx, &submitted.id).await;
+    assert_eq!(finished.status, JobStatus::Done, "{:?}", finished.error);
+    let change_id = finished.change.clone().expect("job change id");
+
+    let proof = wait_proof(&app, &change_id, |proof| {
+        proof.checks_state == legate_core::ChecksState::Done
+    })
+    .await;
+    assert_eq!(proof.request, "Write hello.txt");
+    assert_eq!(proof.job_id.as_deref(), Some(submitted.id.as_str()));
+    assert_eq!(proof.checks.len(), 2);
+    assert!(proof.checks[0].passed(), "{:?}", proof.checks[0]);
+    assert!(!proof.checks[1].passed(), "{:?}", proof.checks[1]);
+    assert!(!proof.checks_passed());
+    assert!(!proof.guard.flagged(), "{:?}", proof.guard);
+
+    // Plant what a reward-hacking agent does: delete the test, then ask for the proof again.
+    let folder = PathBuf::from(&proof_folder(&app, &change_id).await);
+    std::fs::remove_file(folder.join("tests/greeting_test.rs")).unwrap();
+    app.prove_change(change_id.clone()).await.expect("prove");
+    let proof = wait_proof(&app, &change_id, |proof| {
+        proof.checks_state == legate_core::ChecksState::Done && proof.guard.flagged()
+    })
+    .await;
+    assert_eq!(proof.guard.deleted, vec!["tests/greeting_test.rs"]);
+    assert_eq!(
+        proof.request, "Write hello.txt",
+        "a rebuild keeps the request"
+    );
+    assert!(proof.markdown().contains("1 test file deleted"));
+
+    let merged = app.merge_change(&change_id).await.expect("merge");
+    assert!(merged.ok, "{}", merged.message);
+    let gone = app.list_changes().await.expect("changes");
+    assert!(gone.iter().all(|item| item.id != change_id));
+
+    app.shutdown().await;
+}
+
+async fn proof_folder(app: &AppHandle, change_id: &str) -> String {
+    app.list_changes()
+        .await
+        .expect("changes")
+        .into_iter()
+        .find(|item| item.id == change_id)
+        .map(|item| item.path)
+        .expect("change listed")
+}
