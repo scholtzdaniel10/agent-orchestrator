@@ -8,6 +8,7 @@ pub const THEMES: &[(&str, &str)] = &[
     ("paper", "Paper"),
     ("ultramarine", "Ultramarine"),
     ("phosphor", "Phosphor"),
+    ("orbit", "Orbit"),
     ("graphite", "Graphite"),
     ("dusk", "Dusk"),
     ("orchid", "Orchid"),
@@ -24,6 +25,7 @@ pub enum ThemeId {
     Paper,
     Ultramarine,
     Phosphor,
+    Orbit,
     Graphite,
     Dusk,
     Orchid,
@@ -41,6 +43,7 @@ impl ThemeId {
             Self::Paper => "paper",
             Self::Ultramarine => "ultramarine",
             Self::Phosphor => "phosphor",
+            Self::Orbit => "orbit",
             Self::Graphite => "graphite",
             Self::Dusk => "dusk",
             Self::Orchid => "orchid",
@@ -58,6 +61,7 @@ impl ThemeId {
             "paper" => Self::Paper,
             "ultramarine" => Self::Ultramarine,
             "phosphor" => Self::Phosphor,
+            "orbit" => Self::Orbit,
             "graphite" => Self::Graphite,
             "dusk" => Self::Dusk,
             "orchid" => Self::Orchid,
@@ -258,9 +262,10 @@ mod tests {
     }
 
     #[test]
-    fn orchid_xp_both_aeros_and_crabd_load_and_apply() {
+    fn orchid_orbit_xp_both_aeros_and_crabd_load_and_apply() {
         for (stored, theme) in [
             ("orchid", ThemeId::Orchid),
+            ("orbit", ThemeId::Orbit),
             ("xp", ThemeId::Xp),
             ("aero", ThemeId::Aero),
             ("aero-dark", ThemeId::AeroDark),
@@ -290,6 +295,7 @@ mod tests {
         assert!(super::THEMES.contains(&("aero", "Frutiger Aero (experimental)")));
         assert!(super::THEMES.contains(&("aero-dark", "Dark Aero (experimental)")));
         assert!(super::THEMES.contains(&("crabd", "Crabd (experimental)")));
+        assert!(super::THEMES.contains(&("orbit", "Orbit")));
     }
 
     #[test]

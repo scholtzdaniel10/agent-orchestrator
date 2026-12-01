@@ -88,6 +88,6 @@ async fn refresh_path_picks_up_a_tool_installed_later() {
     refresh_path(&spy, &mut env, Platform::Win32).await;
     assert_eq!(
         env.path(),
-        r"C:\Windows;C:\Program Files\GitHub CLI\;C:\Users\new\AppData\Local\Microsoft\WinGet\Links;C:\Tools\"
+        r"C:\Windows;C:\Program Files\GitHub CLI\;C:\Users\new\AppData\Local\Microsoft\WinGet\Links;C:\Tools\;C:\Users\new\AppData\Local\Microsoft\WindowsApps"
     );
 }

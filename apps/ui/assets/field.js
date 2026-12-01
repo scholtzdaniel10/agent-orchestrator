@@ -1,6 +1,7 @@
 // Contour-map background for the empty workspace. Draws on every `canvas.ascii-field`.
 // `data-agents` on the canvas, e.g. "claude:working codex:error": working agents raise a
 // hill in their colour with rings, resting ones sink, failed ones turn rough and red.
+// In the Orbit theme it draws the Lead as a ringed planet in dithered dots instead, with agents as moons.
 // Off when local storage orch.background is "off". Still when the OS asks for reduced motion.
 'use strict';
 (() => {
@@ -11,7 +12,7 @@
     claude: [0.17, 0.18], codex: [0.84, 0.2], cursor: [0.85, 0.86],
     grok: [0.15, 0.86], lead: [0.5, 0.1], local: [0.5, 0.92],
   };
-  const TOKENS = { text: '--text', bg: '--bg', bad: '--bad', lead: '--ray', claude: '--bot-claude', cursor: '--bot-cursor', grok: '--bot-grok' };
+  const TOKENS = { text: '--text', bg: '--bg', bad: '--bad', brand: '--brand', lead: '--ray', claude: '--bot-claude', cursor: '--bot-cursor', grok: '--bot-grok' };
   const LABELS = { working: 'working', resting: 'queued', error: 'failed' };
   const N = 8, R = 150, PX = 12, FRAME_MS = 50;
   const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -69,26 +70,27 @@
     }).filter((a) => SPOTS[a.id] && LABELS[a.state]);
   }
 
-  function draw(cv, t, now) {
+  // Size the backing store to the element; null while it has no size.
+  function fit(cv) {
     const W = cv.clientWidth, H = cv.clientHeight;
-    if (!W || !H) return;
+    if (!W || !H) return null;
     const dpr = window.devicePixelRatio || 1;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     }
-    const g = cv.getContext('2d');
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, W, H);
+    return { W, H, dpr };
+  }
+
+  function refreshColors(cv, now) {
     if (now - colorsAt > 1000 || !colors) {
       const read = readColors(cv);
       colors = read.out; colorsAt = now;
       if (read.font !== font) { font = read.font; metrics = null; }
     }
-    if (!metrics) metrics = cellMetrics(g);
-    const m = metrics, C = colors;
-    g.font = font; g.textBaseline = 'alphabetic';
+  }
 
-    // Keep the heading and buttons clear: fade out near the canvas's siblings.
+  // Keep the heading and buttons clear: 0 near the canvas's siblings, 1 from 76px away.
+  function fader(cv) {
     const box = cv.getBoundingClientRect();
     let clear = null;
     for (const el of cv.parentElement.children) {
@@ -101,11 +103,25 @@
         right: Math.max(clear.right, r.right), bottom: Math.max(clear.bottom, r.bottom),
       } : r;
     }
-    const fade = (x, y) => {
+    return (x, y) => {
       if (!clear) return 1;
       const dx = Math.max(clear.left - 16 - x, 0, x - clear.right - 16), dy = Math.max(clear.top - 16 - y, 0, y - clear.bottom - 16);
       return Math.min(1, Math.hypot(dx, dy) / 60);
     };
+  }
+
+  function draw(cv, t, now) {
+    const size = fit(cv);
+    if (!size) return;
+    const { W, H, dpr } = size;
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    refreshColors(cv, now);
+    if (!metrics) metrics = cellMetrics(g);
+    const m = metrics, C = colors;
+    g.font = font; g.textBaseline = 'alphabetic';
+    const fade = fader(cv);
 
     const agents = parseAgents(cv.dataset.agents);
     for (const a of agents) {
@@ -188,6 +204,135 @@
     }
   }
 
+  // Orbit theme: a brightness per dot cell, shown through a 4x4 ordered dither so bright areas
+  // fill in and dim ones thin out. Cells are in device pixels so the dots stay crisp at any zoom.
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+  // Each agent's moon: height above the horizon (share of the canvas height), crossings per
+  // second, start. Fixed per agent so each moon keeps its lane.
+  const MOONS = {
+    claude: [0.16, 0.045, 0.1], codex: [0.25, 0.035, 0.5], cursor: [0.34, 0.03, 0.85],
+    grok: [0.43, 0.025, 0.3], local: [0.52, 0.02, 0.65],
+  };
+  const ORBIT_ALPHA = 0.9;
+  const frames = new WeakMap(); // canvas -> buffers reused between frames
+
+  function drawOrbit(cv, t, now) {
+    const size = fit(cv);
+    if (!size) return;
+    const { dpr } = size, CW = cv.width, CH = cv.height;
+    refreshColors(cv, now);
+    const C = colors, fade = fader(cv);
+    const P = Math.max(2, Math.round(3 * dpr)), D = P - 1; // dot pitch and dot size, device pixels
+    const cols = Math.ceil(CW / P), rows = Math.ceil(CH / P);
+    let f = frames.get(cv);
+    if (!f || f.img.width !== CW || f.img.height !== CH || f.val.length !== cols * rows) {
+      const img = new ImageData(CW, CH);
+      f = { img, px: new Uint32Array(img.data.buffer), val: new Float32Array(cols * rows), tint: new Uint8Array(cols * rows) };
+      frames.set(cv, f);
+    }
+    const { val, tint, px } = f;
+    val.fill(0); tint.fill(0);
+
+    const agents = parseAgents(cv.dataset.agents);
+    const leadBusy = agents.some((a) => a.id === 'lead' && a.state === 'working');
+    const k = Math.max(1, rows / 135); // moons grow with the canvas; the rim stays thin
+
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const h = hash(x * 7 + 11, y * 13 + 5);
+      if (h < 0.0035) val[y * cols + x] = 0.5 + 0.45 * Math.sin(t * 1.7 + h * 4000);
+    }
+
+    // The Lead: a huge planet whose lit edge runs along the bottom, with the sun just under the
+    // rim. While the Lead works the glow pulses and an aurora ripples along it.
+    const R = cols * 1.1, cx = cols / 2, top = rows * 0.85, cy = top + R;
+    const pulse = leadBusy ? 1.0 + 0.15 * Math.sin(t * 2.2) : 0.9 + 0.1 * Math.sin(t * 0.7);
+    for (let y = Math.max(0, Math.floor(top - 40)); y < rows; y++) for (let x = 0; x < cols; x++) {
+      const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy), h = d - R, i = y * cols + x;
+      const up = Math.pow(Math.max(0, -dy / d), 5);
+      let b;
+      if (h >= 0) {
+        b = (1.1 * Math.exp(-h / 2.6) + 0.26 * Math.exp(-h / 10)) * up * pulse;
+        if (leadBusy) b += 0.14 * Math.exp(-h / 7) * (0.5 + 0.5 * Math.sin(x * 0.09 - t * 3)) * up;
+      } else {
+        b = 1.2 * Math.exp(h / 1.2) * up; // the lit rim; the night side stays black
+      }
+      b += 0.9 * Math.exp(-(dx * dx) / (cols * cols * 0.04) - (h * h) / 6) * pulse;
+      val[i] = h < 0 ? b : Math.max(val[i], b);
+    }
+
+    // Agents: moons crossing the sky. Working ones are bright with a trail, queued ones dim,
+    // failed ones flicker. They are lit from the sun under the rim.
+    const span = Math.asin(Math.min(1, (cols * 0.62) / R)); // half the arc that crosses the view
+    const put = (x, y, b, n) => {
+      if (x < 0 || y < 0 || x >= cols || y >= rows) return;
+      if ((x - cx) ** 2 + (y - cy) ** 2 < R * R) return; // below the horizon
+      const i = (y | 0) * cols + (x | 0);
+      if (b > val[i]) { val[i] = b; tint[i] = n; }
+    };
+    const tones = [null], labels = [];
+    for (const a of agents) {
+      const lane = MOONS[a.id];
+      if (!lane) continue;
+      const tone = a.state === 'error' ? C.bad : a.state === 'resting' ? C.muted : C[a.id] || C.text;
+      tones.push(tone);
+      const n = tones.length - 1, dist = R + lane[0] * rows, working = a.state === 'working';
+      const phase = (((lane[2] + t * lane[1]) % 1) + 1) % 1, phi = (phase * 2 - 1) * span;
+      const at = (q) => [cx + dist * Math.sin(q), cy - dist * Math.cos(q)];
+      if (working) {
+        const step = (40 * k) / dist / 70;
+        for (let j = 1; j < 70; j++) { const [x, y] = at(phi - j * step); put(x, y, 1.05 * (1 - j / 70), n); }
+      }
+      const [mx, my] = at(phi), rad = 2.2 * k;
+      let lx = cx - mx, ly = top - my, lz = Math.hypot(lx, ly) * 0.5;
+      const ln = Math.hypot(lx, ly, lz); lx /= ln; ly /= ln; lz /= ln;
+      const glow = working ? 1.25 : a.state === 'resting' ? 0.55 : 0.5 + 0.5 * hash(Math.floor(t * 8), n);
+      for (let y = Math.floor(my - rad - 3); y <= my + rad + 3; y++) for (let x = Math.floor(mx - rad - 3); x <= mx + rad + 3; x++) {
+        const dx = x - mx, dy = y - my, d2 = dx * dx + dy * dy;
+        if (d2 < rad * rad) {
+          const nz = Math.sqrt(rad * rad - d2);
+          put(x, y, (Math.max(0, (dx * lx + dy * ly + nz * lz) / rad) * 1.1 + 0.12) * glow, n);
+        } else if (working) {
+          put(x, y, 0.5 * Math.exp(-(Math.sqrt(d2) - rad) / 1.4) * (0.8 + 0.2 * Math.sin(t * 4)), n);
+        }
+      }
+      if (mx > -rad && mx < cols + rad) labels.push({ a, tone, x: ((mx + rad) * P) / dpr + 8, y: (my * P) / dpr + 4 });
+    }
+
+    px.fill(0);
+    const lo = mix(C.bg, C.brand, 0.75), hi = C.lead;
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const i = y * cols + x, raw = val[i];
+      if (raw <= 0) continue;
+      const v = 1 - Math.exp(-2.4 * raw);
+      if (v <= BAYER[(y & 3) * 4 + (x & 3)] * (0.75 + 0.5 * hash(x, y))) continue; // jitter breaks up the grid
+      const alpha = ORBIT_ALPHA * fade(((x + 0.5) * P) / dpr, ((y + 0.5) * P) / dpr);
+      if (alpha <= 0.02) continue;
+      const tone = tones[tint[i]];
+      let r, g, b;
+      if (tone) {
+        const w = 0.55 + 0.45 * v;
+        r = C.bg[0] + (tone[0] - C.bg[0]) * w; g = C.bg[1] + (tone[1] - C.bg[1]) * w; b = C.bg[2] + (tone[2] - C.bg[2]) * w;
+      } else {
+        r = lo[0] + (hi[0] - lo[0]) * v; g = lo[1] + (hi[1] - lo[1]) * v; b = lo[2] + (hi[2] - lo[2]) * v;
+      }
+      const word = (((alpha * 255) | 0) << 24 | (b | 0) << 16 | (g | 0) << 8 | (r | 0)) >>> 0;
+      for (let dy = 0; dy < D && y * P + dy < CH; dy++) {
+        const row = (y * P + dy) * CW + x * P;
+        for (let dx = 0; dx < D && x * P + dx < CW; dx++) px[row + dx] = word;
+      }
+    }
+    const g = cv.getContext('2d');
+    g.putImageData(f.img, 0, 0);
+
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.font = font.replace(`${PX}px`, '10px'); g.textBaseline = 'alphabetic';
+    for (const l of labels) {
+      const text = `+ ${l.a.id} · ${LABELS[l.a.state]}`;
+      g.fillStyle = rgba(l.tone, 0.75 * fade(l.x, l.y));
+      g.fillText(text, Math.max(6, Math.min(l.x, size.W - g.measureText(text).width - 6)), l.y);
+    }
+  }
+
   // Reduced motion: redraw only when something it shows changes.
   function tick() {
     const now = performance.now();
@@ -205,7 +350,7 @@
         if (key === cv.dataset.drawn) continue;
         cv.dataset.drawn = key;
       }
-      draw(cv, t, now);
+      (document.documentElement.dataset.theme === 'orbit' ? drawOrbit : draw)(cv, t, now);
     }
     setTimeout(() => requestAnimationFrame(tick), canvases.length && !off && !still.matches ? FRAME_MS : 500);
   }
