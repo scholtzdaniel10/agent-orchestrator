@@ -150,6 +150,7 @@ fn default_prefs() -> Prefs {
         local_model: legate_core::DEFAULT_LOCAL_MODEL.into(),
         local_small_model: None,
         local_num_ctx: legate_core::DEFAULT_LOCAL_NUM_CTX,
+        computer: Default::default(),
     }
 }
 

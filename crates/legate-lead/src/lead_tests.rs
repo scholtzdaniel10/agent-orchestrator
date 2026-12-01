@@ -702,6 +702,7 @@ fn job(title: &str, prompt: &str) -> ProposedJob {
         access: JobAccess::Read,
         worker: None,
         prompt: prompt.to_string(),
+        computer: None,
     }
 }
 

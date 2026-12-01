@@ -416,6 +416,7 @@ pub fn default_prefs() -> Prefs {
         local_model: DEFAULT_LOCAL_MODEL.to_string(),
         local_small_model: None,
         local_num_ctx: DEFAULT_LOCAL_NUM_CTX,
+        computer: Default::default(),
     }
 }
 
