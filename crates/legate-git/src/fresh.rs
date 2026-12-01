@@ -8,6 +8,8 @@ use crate::cmd::CmdRun;
 
 const USER_KEY: &str = r"HKCU\Environment";
 const MACHINE_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+/// In every new Windows user's Path; winget and app aliases live there.
+const WINDOWS_APPS: &str = r"%USERPROFILE%\AppData\Local\Microsoft\WindowsApps";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EnvMap {
@@ -74,6 +76,10 @@ pub async fn refresh_path(run: &impl CmdRun, env: &mut EnvMap, platform: Platfor
         if result.code == 0 {
             found.push(registry_path(&result.stdout));
         }
+    }
+    // Some installers rewrite Path without it, and then `winget` is not found.
+    if env.get("USERPROFILE").is_some() {
+        found.push(WINDOWS_APPS.to_string());
     }
     let current = env.path().to_string();
     let merged = merged_path(&current, &found, env);

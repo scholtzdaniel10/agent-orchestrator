@@ -2032,9 +2032,12 @@ struct SetupHold {
 
 impl SetupHold {
     async fn run(self) -> Vec<legate_lead::Requirement> {
+        // The whole environment, so registry entries like %USERPROFILE%\... expand.
         let mut env = legate_git::EnvMap::new();
-        if let Ok(path) = std::env::var("PATH") {
-            env.set_path(path);
+        for (key, value) in std::env::vars_os() {
+            if let (Some(key), Some(value)) = (key.to_str(), value.to_str()) {
+                env.insert(key, value);
+            }
         }
         legate_git::refresh_path(
             &legate_git::ProcessRun::command(),
