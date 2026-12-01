@@ -4,7 +4,7 @@
  *
  * Serves the WASM UI, installs a Tauri `window.__TAURI__` stand-in with demo
  * data (no personal names or paths), and writes PNGs into `docs/`:
- * screenshot, activity, goals, changes, usage, lead, settings.
+ * screenshot, activity, goals, changes, usage, lead, settings, theme-orbit and a themes gallery.
  *
  * Live ConPTY terminals and native Windows file dialogs are not captured here.
  */
@@ -1049,6 +1049,85 @@ await waitFor(
 );
 await new Promise((r) => setTimeout(r, 400));
 await shot(page, "settings.png");
+
+// Themes: the same workspace in each look, plus Orbit on its own with its sky showing.
+const THEMES = [
+  ["ember", "Ember"],
+  ["orbit", "Orbit"],
+  ["paper", "Paper"],
+  ["ultramarine", "Ultramarine"],
+  ["phosphor", "Phosphor"],
+  ["graphite", "Graphite"],
+  ["dusk", "Dusk"],
+  ["orchid", "Orchid"],
+  ["xp", "Windows XP"],
+  ["aero", "Frutiger Aero"],
+  ["aero-dark", "Dark Aero"],
+  ["crabd", "Crabd"],
+];
+
+async function openInTheme(theme, withAgent) {
+  await page.evaluate((id) => localStorage.setItem("orch.theme", id), theme);
+  await page.reload({ waitUntil: "networkidle0", timeout: 60000 });
+  await waitFor(page, () => !!document.querySelector(".command-rail"), "the workspace");
+  await waitFor(
+    page,
+    () => [...document.querySelectorAll(".tab-label")].some((el) => el.textContent.includes("Greeting helper")),
+    "the greeting agent tab",
+  );
+  if (withAgent) {
+    try {
+      const tab = await page.evaluateHandle(() =>
+        [...document.querySelectorAll("button.tab")].find((el) =>
+          (el.getAttribute("title") || "").includes("Greeting helper"),
+        ),
+      );
+      await new Promise((r) => setTimeout(r, 600));
+      const paneOpen = await page.evaluate(() => !!document.querySelector(".agent-pane-log, .agent-pane-step"));
+      if (!paneOpen && tab.asElement()) await tab.asElement().click();
+      await waitFor(page, () => !!document.querySelector(".agent-pane-log, .agent-pane-step"), "the agent pane");
+      await clickTab(page, "Files");
+      await waitFor(page, () => !!document.querySelector('[id="files-dir-src"]'), "the files tree");
+      const src = await page.$('[id="files-dir-src"]');
+      const open = await page.$('[id="files-file-src/greeting.rs"]');
+      if (src && !open) await src.click();
+      await waitFor(page, () => !!document.querySelector('[id="files-file-src/greeting.rs"]'), "greeting.rs");
+      await page.click('[id="files-file-src/greeting.rs"]');
+    } catch (err) {
+      // Experimental themes lay panels out as desktop windows; keep whatever they show.
+      console.log(`theme ${theme}: kept its own layout (${String(err.message).split("\n")[0]})`);
+    }
+  }
+  await new Promise((r) => setTimeout(r, 1500));
+}
+
+await openInTheme("orbit", false);
+await shot(page, "theme-orbit.png");
+
+const themeShots = [];
+for (const [id, label] of THEMES) {
+  await openInTheme(id, true);
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  const png = await page.screenshot({ type: "png" });
+  themeShots.push({ label, data: Buffer.from(png).toString("base64") });
+  console.log(`captured theme ${id}`);
+}
+
+const gallery = await browser.newPage();
+await gallery.setViewport({ width: 2440, height: 1140, deviceScaleFactor: 1 });
+await gallery.setContent(
+  `<!doctype html><html><body style="margin:0;background:#0b0b0f;font-family:'Segoe UI',system-ui,sans-serif">
+  <div style="display:grid;grid-template-columns:repeat(4,580px);gap:28px 20px;padding:28px 30px">
+  ${themeShots
+    .map(
+      (t) => `<figure style="margin:0"><img src="data:image/png;base64,${t.data}" style="display:block;width:580px;height:340px;border-radius:10px;box-shadow:0 0 0 1px rgba(255,255,255,.12)"><figcaption style="color:#e8e8ea;font-size:24px;margin-top:10px">${t.label}</figcaption></figure>`,
+    )
+    .join("")}
+  </div></body></html>`,
+  { waitUntil: "load" },
+);
+await gallery.screenshot({ path: path.join(docsDir, "themes.png"), type: "png", fullPage: true });
+console.log("wrote docs\\themes.png");
 
 await browser.close();
 server.close();

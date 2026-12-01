@@ -33,6 +33,16 @@ It is a **Rust** workspace: a Tauri 2 + Dioxus desktop app and a `legate` comman
 
 The window is a workspace. Projects and their worktrees sit on the left, agents work in the centre, and a panel on the right holds Files, the Lead, Jobs, Changes, Routines, Usage, Activity, History, Goals and Source control. **Layout** puts the panels on the right (Classic), under the projects (Side), below the terminals (Bottom) or out of the way (Focus); drag a rail icon to an edge, or pop a panel out into its own window. **Files** has a built-in editor, and **Source control** commits, pushes and opens pull requests.
 
+### Themes
+
+![Orbit: teal dots on black, the Lead as a glowing planet horizon and each agent a moon crossing the sky](docs/theme-orbit.png)
+
+**Orbit** draws the Lead as a ringed planet on the horizon in dithered dots, and each agent as a moon crossing the sky: working ones bright with a trail, queued ones dim. The other looks:
+
+![Every theme: Ember, Orbit, Paper, Ultramarine, Phosphor, Graphite, Dusk, Orchid, Windows XP, Frutiger Aero, Dark Aero and Crabd](docs/themes.png)
+
+Windows XP, Frutiger Aero, Dark Aero and Crabd are experimental. Pick one in Settings → General → Look.
+
 ### The lead
 
 ![The Lead: a plan of two jobs waiting for Run](docs/lead.png)
@@ -67,7 +77,7 @@ What is left on each plan and when it resets. Each plan has an on/off switch, an
 
 ![Settings → General](docs/settings.png)
 
-Interface size, themes (Ember, Paper, Ultramarine, Phosphor, Graphite, Dusk, Orchid and Orbit, plus experimental Windows XP, Frutiger Aero, Dark Aero and Crabd), models per plan, skills, terminal text size, CLI updates and shortcuts.
+Interface size, the [themes](#themes), models per plan, skills, terminal text size, CLI updates and shortcuts.
 
 ## Supported providers
 
