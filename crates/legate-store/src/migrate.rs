@@ -1,9 +1,9 @@
 //! Schema migrations, in the same order as `src/core/router/store.ts`.
-//! `user_version` is the count of applied migrations. A current file is version 12.
+//! `user_version` is the count of applied migrations. A current file is version 13.
 
 use rusqlite::{Connection, Result};
 
-const MIGRATIONS: [&str; 12] = [
+const MIGRATIONS: [&str; 13] = [
     "
       CREATE TABLE IF NOT EXISTS runs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -126,6 +126,18 @@ const MIGRATIONS: [&str; 12] = [
       ALTER TABLE chats ADD COLUMN source_sig TEXT;
       CREATE TABLE dismissed_sessions (
         session_id TEXT PRIMARY KEY
+      );
+    ",
+    "
+      CREATE TABLE project_checks (
+        project TEXT PRIMARY KEY,
+        commands TEXT NOT NULL
+      );
+      CREATE TABLE proofs (
+        change_id TEXT PRIMARY KEY,
+        project TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        data TEXT NOT NULL
       );
     ",
 ];
