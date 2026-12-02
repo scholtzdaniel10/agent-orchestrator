@@ -43,7 +43,9 @@ The window is a workspace. Projects and their worktrees sit on the left, agents 
 
 ![Every theme: Ember, Orbit, Paper, Ultramarine, Phosphor, Graphite, Dusk, Orchid, Windows XP, Frutiger Aero, Dark Aero and Crabd](docs/themes.png)
 
-Windows XP, Frutiger Aero, Dark Aero and Crabd are experimental. Pick one in Settings → General → Look.
+**Dolphin** is a quieter layout in neutral greys, with a lighter sidebar and thin borders, in five palettes: Abyss, Lagoon, Bottlenose, Shallows and Coral.
+
+Windows XP, Frutiger Aero, Dark Aero and Crabd are experimental. Pick one in Settings → General → Look. System themes, Dolphin and Windows backgrounds each sit under one Look entry, with a **Theme** row to choose between their themes.
 
 ### The lead
 
