@@ -3791,7 +3791,7 @@ fn a_job_that_uses_a_computer_runs_with_its_screen_and_closes_it_after() {
                 assert_eq!(seen.url, format!("http://127.0.0.1:9/{}", job.id));
                 assert_eq!(*screens.closed.borrow(), vec![job.id.clone()]);
                 assert_eq!(orch.get(&job.id).unwrap().status, JobStatus::Done);
-    
+
                 // A job without a computer gets no screen.
                 go(&orch, JobType::Planning, "plain");
                 orch.idle().await;
