@@ -25,6 +25,7 @@ use crate::screen::{Action, Button, PageInfo, Screen, Shot};
 const DISPLAY_MIN: u32 = 90;
 const DISPLAY_MAX: u32 = 140;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const INSTALL: &str = "sudo apt-get install -y xvfb xdotool imagemagick openbox xterm";
 const MISS_XVFB: &str = "Xvfb";
