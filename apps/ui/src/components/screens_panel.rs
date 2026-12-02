@@ -17,7 +17,6 @@ pub fn ScreensPanel(on_show_job: Callback<String>) -> Element {
     let focus = store.focus_screen.read().clone();
     let mut error = use_signal(|| None::<String>);
     let mut opening = use_signal(|| false);
-    let allow_desktop = store.prefs.read().computer.allow_desktop;
     let enabled = store.prefs.read().computer.enabled;
     let focused = focus
         .as_deref()
@@ -65,14 +64,13 @@ pub fn ScreensPanel(on_show_job: Callback<String>) -> Element {
                         onclick: move |_| open_one(ScreenKind::Browser, Some(ScreenMode::Visible)),
                         if opening() { "Opening…" } else { "Sign in to sites" }
                     }
-                    if allow_desktop {
-                        button {
-                            class: "btn btn-quiet btn-compact",
-                            r#type: "button",
-                            disabled: opening() || !enabled,
-                            onclick: move |_| open_one(ScreenKind::Virtual, None),
-                            "Virtual desktop"
-                        }
+                    button {
+                        class: "btn btn-quiet btn-compact",
+                        r#type: "button",
+                        disabled: opening() || !enabled,
+                        title: "Opens a Linux desktop no one sees (in WSL on Windows). Settings, Computer use says what it needs.",
+                        onclick: move |_| open_one(ScreenKind::Virtual, None),
+                        "Virtual desktop"
                     }
                 }
             }
