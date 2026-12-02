@@ -17,9 +17,11 @@ pub const THEMES: &[(&str, &str)] = &[
     ("bottlenose", "Bottlenose"),
     ("shallows", "Shallows"),
     ("coral", "Coral"),
+    ("sheet", "Spreadsheet"),
     ("xp", "Windows XP (experimental)"),
     ("aero", "Frutiger Aero (experimental)"),
     ("aero-dark", "Dark Aero (experimental)"),
+    ("win7", "Windows 7 (experimental)"),
     ("crabd", "Crabd (experimental)"),
 ];
 
@@ -82,6 +84,7 @@ pub const DESKTOP_THEMES: ThemeGroup = ThemeGroup {
         ("xp", "Windows XP"),
         ("aero", "Frutiger Aero"),
         ("aero-dark", "Dark Aero"),
+        ("win7", "Windows 7"),
     ],
     key: "orch.desktopTheme",
     first: ThemeId::Xp,
@@ -162,9 +165,11 @@ pub enum ThemeId {
     Bottlenose,
     Shallows,
     Coral,
+    Sheet,
     Xp,
     Aero,
     AeroDark,
+    Win7,
     Crabd,
 }
 
@@ -185,9 +190,11 @@ impl ThemeId {
             Self::Bottlenose => "bottlenose",
             Self::Shallows => "shallows",
             Self::Coral => "coral",
+            Self::Sheet => "sheet",
             Self::Xp => "xp",
             Self::Aero => "aero",
             Self::AeroDark => "aero-dark",
+            Self::Win7 => "win7",
             Self::Crabd => "crabd",
         }
     }
@@ -208,9 +215,11 @@ impl ThemeId {
             "bottlenose" => Self::Bottlenose,
             "shallows" => Self::Shallows,
             "coral" => Self::Coral,
+            "sheet" => Self::Sheet,
             "xp" => Self::Xp,
             "aero" => Self::Aero,
             "aero-dark" => Self::AeroDark,
+            "win7" => Self::Win7,
             "crabd" => Self::Crabd,
             _ => return None,
         })
@@ -268,7 +277,7 @@ pub fn apply_theme(
 
 pub const WINDOWS_KEY: &str = "orch.windows";
 
-/// How the panels sit in the themes that draw a desktop behind them (XP and both Aeros):
+/// How the panels sit in the themes that draw a desktop behind them (XP, both Aeros and 7):
 /// spaced apart as separate windows over the desktop, or close together as in every other theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowSpacing {
@@ -295,7 +304,10 @@ impl WindowSpacing {
 
 /// Themes whose panels float over a drawn desktop, and so offer the spacing choice.
 pub const fn has_desktop(id: ThemeId) -> bool {
-    matches!(id, ThemeId::Xp | ThemeId::Aero | ThemeId::AeroDark)
+    matches!(
+        id,
+        ThemeId::Xp | ThemeId::Aero | ThemeId::AeroDark | ThemeId::Win7
+    )
 }
 
 pub fn load_window_spacing(storage: &dyn ThemeStorage) -> WindowSpacing {
@@ -413,13 +425,15 @@ mod tests {
     }
 
     #[test]
-    fn orchid_orbit_xp_both_aeros_and_crabd_load_and_apply() {
+    fn standalone_and_desktop_themes_load_and_apply() {
         for (stored, theme) in [
             ("orchid", ThemeId::Orchid),
             ("orbit", ThemeId::Orbit),
             ("xp", ThemeId::Xp),
             ("aero", ThemeId::Aero),
             ("aero-dark", ThemeId::AeroDark),
+            ("win7", ThemeId::Win7),
+            ("sheet", ThemeId::Sheet),
             ("crabd", ThemeId::Crabd),
         ] {
             let mut storage = Memory {
@@ -500,6 +514,7 @@ mod tests {
                 "orbit",
                 "orchid",
                 "dolphin",
+                "sheet",
                 "windows",
                 "crabd"
             ]
@@ -594,7 +609,7 @@ mod tests {
             let theme = ThemeId::parse(id).unwrap();
             assert_eq!(
                 has_desktop(theme),
-                matches!(*id, "xp" | "aero" | "aero-dark"),
+                matches!(*id, "xp" | "aero" | "aero-dark" | "win7"),
                 "{id}"
             );
         }

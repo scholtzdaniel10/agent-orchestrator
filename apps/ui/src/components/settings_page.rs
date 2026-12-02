@@ -253,7 +253,7 @@ pub fn SettingsPage(
                                     }
                                 }
                             }
-                            if id == "general" || needle_hits(&needle, "Look", "theme dark light dolphin") {
+                            if id == "general" || needle_hits(&needle, "Look", "theme dark light dolphin spreadsheet excel sheet") {
                                 Row { label: "Look".to_string(), help: "The window's style. Grouped ones have a Theme to pick.".to_string(),
                                     FieldSelect {
                                         class: "settings-select".to_string(),
@@ -271,7 +271,7 @@ pub fn SettingsPage(
                                     }
                                 }
                             }
-                            if let Some(group) = group_of(theme).filter(|_| id == "general" || needle_hits(&needle, "Theme", "colour palette system ember paper ultramarine phosphor graphite dusk dolphin abyss lagoon bottlenose shallows coral windows xp aero frutiger desktop background")) {
+                            if let Some(group) = group_of(theme).filter(|_| id == "general" || needle_hits(&needle, "Theme", "colour palette system ember paper ultramarine phosphor graphite dusk dolphin abyss lagoon bottlenose shallows coral windows xp aero frutiger seven 7 desktop background")) {
                                 Row { label: "Theme".to_string(), help: group.help.to_string(),
                                     FieldSelect {
                                         class: "settings-select".to_string(),

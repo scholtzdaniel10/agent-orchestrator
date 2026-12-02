@@ -45,7 +45,9 @@ The window is a workspace. Projects and their worktrees sit on the left, agents 
 
 **Dolphin** is a quieter layout in neutral greys, with a lighter sidebar and thin borders, in five palettes: Abyss, Lagoon, Bottlenose, Shallows and Coral.
 
-Windows XP, Frutiger Aero, Dark Aero and Crabd are experimental. Pick one in Settings → General → Look. System themes, Dolphin and Windows backgrounds each sit under one Look entry, with a **Theme** row to choose between their themes.
+**Spreadsheet** looks like a workbook: a green title bar, square cells with column letters and row numbers, and selections drawn as a selected cell.
+
+Windows XP, Frutiger Aero, Dark Aero, Windows 7 and Crabd are experimental. Pick one in Settings → General → Look. System themes, Dolphin and Windows backgrounds each sit under one Look entry, with a **Theme** row to choose between their themes.
 
 ### The lead
 
