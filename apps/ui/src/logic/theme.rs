@@ -12,6 +12,11 @@ pub const THEMES: &[(&str, &str)] = &[
     ("graphite", "Graphite"),
     ("dusk", "Dusk"),
     ("orchid", "Orchid"),
+    ("abyss", "Abyss"),
+    ("lagoon", "Lagoon"),
+    ("bottlenose", "Bottlenose"),
+    ("shallows", "Shallows"),
+    ("coral", "Coral"),
     ("xp", "Windows XP (experimental)"),
     ("aero", "Frutiger Aero (experimental)"),
     ("aero-dark", "Dark Aero (experimental)"),
@@ -52,6 +57,22 @@ pub const SYSTEM_THEMES: ThemeGroup = ThemeGroup {
     first: ThemeId::System,
 };
 
+/// Dolphin's layout: a lighter sidebar, thin borders and quiet buttons, in five palettes.
+pub const DOLPHIN_THEMES: ThemeGroup = ThemeGroup {
+    look: "dolphin",
+    label: "Dolphin",
+    help: "The same Dolphin layout in other colours.",
+    themes: &[
+        ("abyss", "Abyss"),
+        ("lagoon", "Lagoon"),
+        ("bottlenose", "Bottlenose"),
+        ("shallows", "Shallows"),
+        ("coral", "Coral"),
+    ],
+    key: "orch.dolphinTheme",
+    first: ThemeId::Abyss,
+};
+
 /// A Windows desktop drawn behind the panels.
 pub const DESKTOP_THEMES: ThemeGroup = ThemeGroup {
     look: "windows",
@@ -66,7 +87,7 @@ pub const DESKTOP_THEMES: ThemeGroup = ThemeGroup {
     first: ThemeId::Xp,
 };
 
-pub const THEME_GROUPS: &[ThemeGroup] = &[SYSTEM_THEMES, DESKTOP_THEMES];
+pub const THEME_GROUPS: &[ThemeGroup] = &[SYSTEM_THEMES, DOLPHIN_THEMES, DESKTOP_THEMES];
 
 /// The group a theme belongs to, if any.
 pub fn group_of(theme: ThemeId) -> Option<&'static ThemeGroup> {
@@ -136,6 +157,11 @@ pub enum ThemeId {
     Graphite,
     Dusk,
     Orchid,
+    Abyss,
+    Lagoon,
+    Bottlenose,
+    Shallows,
+    Coral,
     Xp,
     Aero,
     AeroDark,
@@ -154,6 +180,11 @@ impl ThemeId {
             Self::Graphite => "graphite",
             Self::Dusk => "dusk",
             Self::Orchid => "orchid",
+            Self::Abyss => "abyss",
+            Self::Lagoon => "lagoon",
+            Self::Bottlenose => "bottlenose",
+            Self::Shallows => "shallows",
+            Self::Coral => "coral",
             Self::Xp => "xp",
             Self::Aero => "aero",
             Self::AeroDark => "aero-dark",
@@ -172,6 +203,11 @@ impl ThemeId {
             "graphite" => Self::Graphite,
             "dusk" => Self::Dusk,
             "orchid" => Self::Orchid,
+            "abyss" => Self::Abyss,
+            "lagoon" => Self::Lagoon,
+            "bottlenose" => Self::Bottlenose,
+            "shallows" => Self::Shallows,
+            "coral" => Self::Coral,
             "xp" => Self::Xp,
             "aero" => Self::Aero,
             "aero-dark" => Self::AeroDark,
@@ -219,8 +255,13 @@ pub fn apply_theme(
         root.set_attribute("data-theme", id.as_str());
     }
     let _ = storage.set_item(THEME_KEY, id.as_str());
-    if let Some(group) = group_of(id) {
-        let _ = storage.set_item(group.key, id.as_str());
+    // A group's shared styles hang off `data-look`, so they need no list of its themes.
+    match group_of(id) {
+        Some(group) => {
+            root.set_attribute("data-look", group.look);
+            let _ = storage.set_item(group.key, id.as_str());
+        }
+        None => root.remove_attribute("data-look"),
     }
     target.dispatch("themechange");
 }
@@ -454,7 +495,14 @@ mod tests {
         let ids: Vec<&str> = looks.iter().map(|(id, _)| *id).collect();
         assert_eq!(
             ids,
-            ["system-themes", "orbit", "orchid", "windows", "crabd"]
+            [
+                "system-themes",
+                "orbit",
+                "orchid",
+                "dolphin",
+                "windows",
+                "crabd"
+            ]
         );
         for group in THEME_GROUPS {
             for (id, _) in group.themes {
@@ -503,7 +551,11 @@ mod tests {
         };
         assert_eq!(
             super::remembered_themes(&storage),
-            vec![("system-themes", ThemeId::System), ("windows", ThemeId::Xp)]
+            vec![
+                ("system-themes", ThemeId::System),
+                ("dolphin", ThemeId::Abyss),
+                ("windows", ThemeId::Xp)
+            ]
         );
         let mut root = Attrs {
             data: BTreeMap::new(),
@@ -511,14 +563,28 @@ mod tests {
         let mut target = Counter(0);
         apply_theme(ThemeId::AeroDark, &mut storage, &mut root, &mut target);
         apply_theme(ThemeId::Paper, &mut storage, &mut root, &mut target);
+        apply_theme(ThemeId::Coral, &mut storage, &mut root, &mut target);
+        assert_eq!(
+            root.data.get("data-look").map(String::as_str),
+            Some("dolphin")
+        );
         apply_theme(ThemeId::Orbit, &mut storage, &mut root, &mut target);
+        assert!(
+            !root.data.contains_key("data-look"),
+            "a theme on its own has no look"
+        );
         assert_eq!(
             super::remembered_themes(&storage),
             vec![
                 ("system-themes", ThemeId::Paper),
+                ("dolphin", ThemeId::Coral),
                 ("windows", ThemeId::AeroDark)
             ],
             "each group keeps its own"
+        );
+        assert_eq!(
+            theme_for_look("dolphin", &[]),
+            Some(super::DOLPHIN_THEMES.first)
         );
     }
 

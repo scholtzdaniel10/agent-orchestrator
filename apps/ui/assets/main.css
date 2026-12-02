@@ -228,6 +228,113 @@
   --radius-lg: 14px;
 }
 
+/* Dolphin (one Look, five palettes). Shared rules are under `data-look='dolphin'` further down. */
+:root[data-look='dolphin'] {
+  --font-ui: 'Geist', 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-serif: var(--font-ui);
+  --tint: var(--bg);
+  --inset: color-mix(in srgb, var(--text) 5%, var(--bg));
+  --deep: color-mix(in srgb, var(--text) 7%, var(--bg));
+  --raised: color-mix(in srgb, var(--text) 10%, var(--bg));
+  --selected: color-mix(in srgb, var(--brand) 12%, var(--inset));
+  --muted: color-mix(in srgb, var(--text) 66%, var(--bg));
+  --faint: color-mix(in srgb, var(--text) 54%, var(--bg));
+  --border: color-mix(in srgb, var(--text) 9%, var(--bg));
+  --border-strong: color-mix(in srgb, var(--text) 20%, var(--bg));
+  --frame: var(--border);
+  --radius-sm: 5px;
+  --radius: 8px;
+  --radius-lg: 10px;
+}
+
+/* Neutral greys; the main buttons are near-white. */
+:root[data-theme='abyss'] {
+  color-scheme: dark;
+  --bg: rgb(10, 10, 10);
+  --brand: rgb(229, 229, 229);
+  --text: rgb(240, 240, 240);
+  --ray: rgb(255, 255, 255);
+  --on-accent: rgb(23, 23, 23);
+  --signal: rgb(212, 163, 0);
+  --bad: rgb(248, 113, 113);
+  --diff-add: rgb(74, 222, 128);
+  --diff-del: rgb(248, 113, 113);
+  --bot-claude: rgb(249, 146, 60);
+  --bot-cursor: rgb(94, 234, 212);
+  --bot-grok: rgb(192, 160, 255);
+}
+
+:root[data-theme='lagoon'] {
+  color-scheme: dark;
+  --bg: rgb(6, 16, 18);
+  --brand: rgb(94, 234, 212);
+  --text: rgb(226, 244, 244);
+  --ray: rgb(153, 246, 228);
+  --on-accent: rgb(4, 47, 42);
+  --signal: rgb(229, 181, 61);
+  --bad: rgb(255, 128, 128);
+  --diff-add: rgb(94, 234, 212);
+  --diff-del: rgb(255, 128, 128);
+  --bot-claude: rgb(251, 170, 100);
+  --bot-cursor: rgb(125, 200, 255);
+  --bot-grok: rgb(200, 170, 255);
+}
+
+:root[data-theme='bottlenose'] {
+  color-scheme: dark;
+  --bg: rgb(13, 17, 23);
+  --brand: rgb(141, 180, 255);
+  --text: rgb(230, 237, 243);
+  --ray: rgb(180, 205, 255);
+  --on-accent: rgb(11, 26, 51);
+  --signal: rgb(210, 153, 34);
+  --bad: rgb(244, 112, 103);
+  --diff-add: rgb(86, 211, 100);
+  --diff-del: rgb(244, 112, 103);
+  --bot-claude: rgb(240, 136, 62);
+  --bot-cursor: rgb(86, 212, 190);
+  --bot-grok: rgb(190, 160, 255);
+}
+
+:root[data-theme='shallows'],
+:root[data-theme='coral'] {
+  color-scheme: light;
+  --ray: var(--brand);
+  --on-accent: rgb(255, 255, 255);
+  --bot-claude: rgb(158, 71, 24);
+  --bot-cursor: rgb(0, 111, 81);
+  --bot-grok: rgb(110, 60, 200);
+  --inset: color-mix(in srgb, var(--text) 3.5%, var(--bg));
+  --deep: color-mix(in srgb, var(--text) 5.5%, var(--bg));
+  --raised: color-mix(in srgb, var(--text) 7%, var(--bg));
+  --selected: color-mix(in srgb, var(--brand) 9%, var(--inset));
+  --muted: color-mix(in srgb, var(--text) 74%, var(--bg));
+  --faint: color-mix(in srgb, var(--text) 62%, var(--bg));
+  --border: color-mix(in srgb, var(--text) 11%, var(--bg));
+  --border-strong: color-mix(in srgb, var(--text) 26%, var(--bg));
+}
+
+:root[data-theme='shallows'] {
+  --bg: rgb(255, 255, 255);
+  --brand: rgb(23, 23, 23);
+  --text: rgb(10, 10, 10);
+  --on-accent: rgb(250, 250, 250);
+  --signal: rgb(161, 98, 7);
+  --bad: rgb(192, 53, 43);
+  --diff-add: rgb(21, 128, 61);
+  --diff-del: rgb(192, 53, 43);
+}
+
+:root[data-theme='coral'] {
+  --bg: rgb(255, 251, 248);
+  --brand: rgb(200, 67, 46);
+  --text: rgb(36, 24, 20);
+  --signal: rgb(163, 95, 0);
+  --bad: rgb(179, 48, 42);
+  --diff-add: rgb(31, 122, 74);
+  --diff-del: rgb(179, 48, 42);
+}
+
 *,
 *::before,
 *::after {
@@ -8971,6 +9078,94 @@ input, textarea {
 :root[data-theme='orchid'] :focus,
 :root[data-theme='orchid'] :focus-visible,
 :root[data-theme='orchid'] :focus-within {
+  outline-color: var(--brand);
+}
+
+/* Dolphin: a lighter sidebar and Lead beside a dark workspace, thin borders, quiet buttons. */
+:root[data-look='dolphin'] .sidebar-slot,
+:root[data-look='dolphin'] .drawer {
+  background: var(--inset);
+}
+
+:root[data-look='dolphin'] .command-rail,
+:root[data-look='dolphin'] .status-bar,
+:root[data-look='dolphin'] .tab-bar {
+  background: var(--bg);
+}
+
+:root[data-look='dolphin'] .tab,
+:root[data-look='dolphin'] .tab-item {
+  border-radius: 6px 6px 0 0;
+}
+
+:root[data-look='dolphin'] .tab.is-selected,
+:root[data-look='dolphin'] .tab-item.is-selected,
+:root[data-look='dolphin'] .tab.is-selected:hover,
+:root[data-look='dolphin'] .tab-item.is-selected:hover {
+  border-color: transparent;
+  background: var(--deep);
+  box-shadow: inset 0 -2px 0 var(--brand);
+}
+
+:root[data-look='dolphin'] .project-row.is-selected,
+:root[data-look='dolphin'] .project-chat-row.is-selected,
+:root[data-look='dolphin'] .project-worktree-row.is-selected,
+:root[data-look='dolphin'] .settings-nav-item.is-selected,
+:root[data-look='dolphin'] .job-row.is-selected,
+:root[data-look='dolphin'] .goal-row.is-selected,
+:root[data-look='dolphin'] .new-task-choice.is-selected,
+:root[data-look='dolphin'] .command-destination.is-active {
+  border-color: transparent;
+  border-radius: var(--radius);
+  background: var(--selected);
+  box-shadow: none;
+}
+
+:root[data-look='dolphin'] .project-row.is-selected::before,
+:root[data-look='dolphin'] .project-chat-row.is-selected::before,
+:root[data-look='dolphin'] .project-worktree-row.is-selected::before,
+:root[data-look='dolphin'] .settings-nav-item.is-selected::before,
+:root[data-look='dolphin'] .job-row.is-selected::before {
+  content: none;
+}
+
+:root[data-look='dolphin'] .sidebar-new-task,
+:root[data-look='dolphin'] .sidebar-new-task:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+  font-weight: 500;
+  opacity: 1;
+}
+
+:root[data-look='dolphin'] .sidebar-new-task:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 11%, transparent);
+}
+
+:root[data-look='dolphin'] .btn-primary {
+  font-weight: 600;
+}
+
+:root[data-look='dolphin'] .app-name {
+  text-transform: none;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+}
+
+/* No gold or serif: the wordmark, seal and empty-workspace heading follow the palette. */
+:root[data-look='dolphin'] .roman-workspace {
+  --standard: var(--muted);
+  --font-serif: var(--font-ui);
+}
+
+:root[data-look='dolphin'] .campaign-title {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+:root[data-look='dolphin'] :focus,
+:root[data-look='dolphin'] :focus-visible,
+:root[data-look='dolphin'] :focus-within {
   outline-color: var(--brand);
 }
 
