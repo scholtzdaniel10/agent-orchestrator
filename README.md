@@ -33,7 +33,7 @@ It is a **Rust** workspace: a Tauri 2 + Dioxus desktop app and a `legate` comman
 
 ![The window: projects and worktrees on the left, a live agent in the centre, files on the right](docs/screenshot.png)
 
-The window is a workspace. Projects and their worktrees sit on the left, agents work in the centre, and a panel on the right holds Files, the Lead, Jobs, Changes, Routines, Usage, Activity, History, Goals and Source control. **Layout** puts the panels on the right (Classic), under the projects (Side), below the terminals (Bottom) or out of the way (Focus); drag a rail icon to an edge, or pop a panel out into its own window. **Files** has a built-in editor, and **Source control** commits, pushes and opens pull requests.
+The window is a workspace. Projects and their worktrees sit on the left, agents work in the centre, and a panel on the right holds Files, the Lead, Jobs, Screens, Changes, Routines, Usage, Activity, History, Goals and Source control. **Layout** puts the panels on the right (Classic), under the projects (Side), below the terminals (Bottom) or out of the way (Focus); drag a rail icon to an edge, or pop a panel out into its own window. **Files** has a built-in editor, and **Source control** commits, pushes and opens pull requests.
 
 ### Themes
 
@@ -69,6 +69,12 @@ A goal works round by round until its check passes, and waits for your OK before
 
 Every agent that edits works in its own worktree. Read the diff, then merge, discard or open a pull request.
 
+### Screens
+
+![Screens: a live browser a job is driving, with Take over](docs/screens.png)
+
+When a job uses a computer, you watch its screen here. Take over at any time; if the agent hits a sign-in or a CAPTCHA it hands the screen to you. See [Computer use](#computer-use).
+
 ### Usage
 
 ![Usage: remaining allowance on each plan you already pay for](docs/usage.png)
@@ -79,7 +85,7 @@ What is left on each plan and when it resets. Each plan has an on/off switch, an
 
 ![Settings → General](docs/settings.png)
 
-Interface size, the [themes](#themes), models per plan, skills, terminal text size, CLI updates and shortcuts.
+Interface size, the [themes](#themes), models per plan, skills, terminal text size, [computer use](#computer-use), CLI updates and shortcuts.
 
 ## Supported providers
 
@@ -188,6 +194,7 @@ crates/liteagent           local agent loop: prefix cache, tool grammar, cascade
 crates/legate-pty          interactive PTY sessions
 crates/legate-git          worktrees, diffs, history, files, GitHub
 crates/legate-lead         lead chat, goals, routines, triggers, plugins, setup
+crates/legate-computer     screens agents see and drive (browser, virtual Linux desktop, own desktop)
 crates/legate-bridge       localhost MCP bridge (JSON-RPC on 127.0.0.1, fresh bearer token each start)
 crates/legate-app          main-process service shared by the desktop app and CLI
 crates/legate-cli          `legate` binary (clap + ratatui TUI)

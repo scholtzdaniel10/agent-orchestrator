@@ -4,7 +4,9 @@
  *
  * Serves the WASM UI, installs a Tauri `window.__TAURI__` stand-in with demo
  * data (no personal names or paths), and writes PNGs into `docs/`:
- * screenshot, activity, goals, changes, usage, lead, settings, theme-orbit and a themes gallery.
+ * screenshot, activity, goals, changes, screens, usage, lead, settings, theme-orbit and a themes gallery.
+ *
+ * Pass `screens.png` as the only argument to recapture just that shot.
  *
  * Live ConPTY terminals and native Windows file dialogs are not captured here.
  */
@@ -109,6 +111,41 @@ const browser = await puppeteer.launch({
   ],
 });
 
+const fakeScreen = await browser.newPage();
+await fakeScreen.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+await fakeScreen.setContent(`<!doctype html>
+<html><head><style>
+  body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:#f4f5f7; color:#1a1a1a; }
+  header { background:#111; color:#fff; padding:14px 28px; font-size:16px; letter-spacing:.02em; }
+  main { max-width:420px; margin:56px auto; background:#fff; padding:32px; border-radius:12px;
+         box-shadow:0 10px 28px rgba(0,0,0,.08); }
+  h1 { font-size:24px; margin:0 0 8px; }
+  .hint { color:#555; margin:0 0 20px; }
+  label { display:block; font-size:13px; margin:12px 0 4px; }
+  input { width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid #c9cdd3;
+          border-radius:6px; font-size:15px; }
+  .err { color:#b3261e; font-size:13px; margin:8px 0 0; }
+  button { margin-top:20px; width:100%; padding:12px; background:#0b57d0; color:#fff;
+           border:0; border-radius:6px; font-size:15px; }
+</style></head>
+<body>
+  <header>staging.example.com</header>
+  <main>
+    <h1>Create an account</h1>
+    <p class="hint">Work email. We'll never share it.</p>
+    <label>Email</label>
+    <input value="not-an-email" readonly>
+    <p class="err">Enter an email address with an @.</p>
+    <label>Password</label>
+    <input type="password" value="placeholder" readonly>
+    <button type="button">Create account</button>
+  </main>
+</body></html>`);
+const demoScreenJpeg = `data:image/jpeg;base64,${Buffer.from(
+  await fakeScreen.screenshot({ type: "jpeg", quality: 80 }),
+).toString("base64")}`;
+await fakeScreen.close();
+
 const page = await browser.newPage();
 await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
 await page.setViewport({ width: 1400, height: 820, deviceScaleFactor: 2 });
@@ -117,7 +154,7 @@ page.on("console", (msg) => {
   if (msg.type() === "error") console.error("console", msg.text());
 });
 
-await page.evaluateOnNewDocument(() => {
+await page.evaluateOnNewDocument((demoScreenJpeg) => {
   const now = Date.now();
   const min = 60_000;
   const hour = 60 * min;
@@ -135,6 +172,8 @@ await page.evaluateOnNewDocument(() => {
   const CHAT = "chat-01";
   const GOAL = "goal-01";
   const GOAL_DONE = "goal-02";
+  const JOB_SIGNUP = "d0e1f2a3b4c50677";
+  const SCREEN_SIGNUP = "scr-01";
 
   const GREETING_RS = `pub fn greeting(name: &str) -> String {
     if name.trim().is_empty() {
@@ -308,6 +347,26 @@ index 1111111..2222222 100644
       leadMessage: MSG_LEAD,
       goal: GOAL,
     },
+    {
+      id: JOB_SIGNUP,
+      type: "debugging",
+      prompt: "Check that the sign-up form on https://staging.example.com rejects an email without an @.",
+      provider: "claude",
+      status: "running",
+      output: "",
+      failedOver: [],
+      steps: [
+        { id: "c1", tool: "think", title: "Open the sign-up form", status: "done", startedAt: now - 3 * min, endedAt: now - 2 * min },
+        { id: "c2", tool: "mcp", title: "Clicked Create account", status: "running", startedAt: now - 90_000, endedAt: null },
+      ],
+      model: "claude-sonnet-4",
+      reason: "needs a browser",
+      access: "read",
+      title: "Check the sign-up form",
+      leadMessage: MSG_LEAD,
+      sessionId: "ses-signup",
+      computer: { kind: "browser", mode: "background" },
+    },
   ];
 
   const plans = [
@@ -431,6 +490,16 @@ index 1111111..2222222 100644
     localModel: "coder-agent",
     localSmallModel: null,
     localNumCtx: 65536,
+    computer: {
+      enabled: true,
+      defaultMode: "background",
+      browser: "auto",
+      keepSignIns: true,
+      allowDesktop: false,
+      pauseOnInput: true,
+      wslDistro: "",
+      maxScreens: 4,
+    },
   };
 
   const project = { path: PROJECT, isRepo: true, branch: "main" };
@@ -703,6 +772,27 @@ index 1111111..2222222 100644
     local: [{ id: "coder-agent", label: "coder-agent" }],
   };
 
+  const screens = [
+    {
+      id: SCREEN_SIGNUP,
+      title: "Check the sign-up form",
+      kind: "browser",
+      mode: "background",
+      state: "ready",
+      driver: "agent",
+      job: JOB_SIGNUP,
+      url: "https://staging.example.com/signup",
+      pageTitle: "Create an account",
+      width: 1280,
+      height: 800,
+      liveUrl: demoScreenJpeg,
+      shotUrl: demoScreenJpeg,
+      lastAction: "Clicked Create account",
+      actions: 6,
+      openedAt: now - 2 * min,
+    },
+  ];
+
   const setupStatus = [
     {
       id: "git",
@@ -929,6 +1019,19 @@ index 1111111..2222222 100644
         return { ok: true, error: null };
       case "list_models":
         return models[arg(args, "provider")] || [];
+      case "list_screens":
+        return screens;
+      case "computer_status":
+        return {
+          browser: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          virtual: {
+            ready: false,
+            missing: ["xvfb", "xdotool"],
+            install: "wsl -d Ubuntu -- sudo apt-get install -y xvfb xdotool imagemagick openbox xterm",
+            note: "Needs a WSL distribution such as Ubuntu.",
+          },
+          desktop: true,
+        };
       case "search_history":
       case "github_repos":
         return [];
@@ -965,7 +1068,7 @@ index 1111111..2222222 100644
       },
     },
   };
-});
+}, demoScreenJpeg);
 
 await page.goto(url, { waitUntil: "networkidle0", timeout: 60000 });
 await waitFor(page, () => !!document.querySelector(".roman-workspace"), "the workspace");
@@ -984,6 +1087,28 @@ await waitFor(
   () => [...document.querySelectorAll(".tab-label")].some((el) => el.textContent.includes("Greeting helper")),
   "the greeting agent tab",
 );
+
+async function captureScreens() {
+  await clickTab(page, "Screens");
+  await waitFor(
+    page,
+    () =>
+      !!document.querySelector(".screen-card") &&
+      (document.body.innerText || "").includes("Check the sign-up form") &&
+      !!document.querySelector("img.screen-picture"),
+    "the screens panel",
+  );
+  await new Promise((r) => setTimeout(r, 600));
+  await shot(page, "screens.png");
+}
+
+if (process.argv[2] === "screens.png") {
+  await captureScreens();
+  await browser.close();
+  server.close();
+  console.log("done");
+  process.exit(0);
+}
 
 const agentTab = await page.evaluateHandle(() =>
   [...document.querySelectorAll("button.tab")].find((el) => (el.getAttribute("title") || "").includes("Greeting helper")),
@@ -1029,6 +1154,8 @@ await waitFor(
 );
 await new Promise((r) => setTimeout(r, 400));
 await shot(page, "changes.png");
+
+await captureScreens();
 
 await clickTab(page, "Usage");
 await waitFor(page, () => !!document.querySelector(".usage-card"), "usage cards");
