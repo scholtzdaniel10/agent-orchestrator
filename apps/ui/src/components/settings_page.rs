@@ -13,7 +13,7 @@ use crate::components::star::Star;
 use crate::components::updates_section::UpdatesSection;
 use crate::logic::field_agents::BACKGROUND_KEY;
 use crate::logic::theme::{
-    DESKTOP_THEMES, ThemeId, WindowSpacing, has_desktop, look_of, looks, theme_for_look,
+    ThemeId, WindowSpacing, group_of, has_desktop, look_of, looks, theme_for_look,
 };
 use crate::state::use_store;
 
@@ -73,8 +73,8 @@ pub fn SettingsPage(
     /// Spaced or close-together panels, offered only in the themes that draw a desktop.
     windows: WindowSpacing,
     on_windows: Callback<WindowSpacing>,
-    /// The Windows desktop theme last picked, for "Windows backgrounds" in Look.
-    desktop_theme: ThemeId,
+    /// Each theme group's last theme, as `(look, theme)`, so choosing a group brings it back.
+    remembered_themes: Vec<(&'static str, ThemeId)>,
     on_remove_project: Callback<String>,
     on_open_setup: Callback,
     on_lead_changed: Callback,
@@ -254,29 +254,32 @@ pub fn SettingsPage(
                                 }
                             }
                             if id == "general" || needle_hits(&needle, "Look", "theme dark light") {
-                                Row { label: "Look".to_string(), help: "System follows the computer.".to_string(),
+                                Row { label: "Look".to_string(), help: "The window's style. Grouped ones have a Theme to pick.".to_string(),
                                     FieldSelect {
                                         class: "settings-select".to_string(),
                                         aria_label: "Look".to_string(),
                                         value: look_of(theme).to_string(),
                                         options: looks().into_iter().map(|(id, name)| SelectOption::new(id, name)).collect::<Vec<_>>(),
-                                        on_change: Callback::new(move |value: String| {
-                                            if let Some(next) = theme_for_look(&value, desktop_theme) {
-                                                on_theme.call(next);
+                                        on_change: Callback::new({
+                                            let remembered = remembered_themes.clone();
+                                            move |value: String| {
+                                                if let Some(next) = theme_for_look(&value, &remembered) {
+                                                    on_theme.call(next);
+                                                }
                                             }
                                         }),
                                     }
                                 }
                             }
-                            if has_desktop(theme) && (id == "general" || needle_hits(&needle, "Theme", "windows xp aero frutiger desktop background")) {
-                                Row { label: "Theme".to_string(), help: "Which Windows desktop sits behind the panels.".to_string(),
+                            if let Some(group) = group_of(theme).filter(|_| id == "general" || needle_hits(&needle, "Theme", "colour palette system ember paper ultramarine phosphor graphite dusk windows xp aero frutiger desktop background")) {
+                                Row { label: "Theme".to_string(), help: group.help.to_string(),
                                     FieldSelect {
                                         class: "settings-select".to_string(),
                                         aria_label: "Theme".to_string(),
                                         value: theme.as_str().to_string(),
-                                        options: DESKTOP_THEMES.iter().map(|(id, name)| SelectOption::new(*id, *name)).collect::<Vec<_>>(),
+                                        options: group.themes.iter().map(|(id, name)| SelectOption::new(*id, *name)).collect::<Vec<_>>(),
                                         on_change: Callback::new(move |value: String| {
-                                            if let Some(next) = ThemeId::parse(&value).filter(|next| has_desktop(*next)) {
+                                            if let Some(next) = ThemeId::parse(&value).filter(|next| group_of(*next) == Some(group)) {
                                                 on_theme.call(next);
                                             }
                                         }),

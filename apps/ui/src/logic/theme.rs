@@ -18,32 +18,74 @@ pub const THEMES: &[(&str, &str)] = &[
     ("crabd", "Crabd (experimental)"),
 ];
 
-/// The Look entry that stands for every theme drawing a Windows desktop behind the panels.
-pub const DESKTOP_LOOK: (&str, &str) = ("windows", "Windows backgrounds (experimental)");
+/// Themes the Look row shows as one entry, with a Theme row to pick between them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThemeGroup {
+    /// The Look row's value for the group.
+    pub look: &'static str,
+    pub label: &'static str,
+    /// The Theme row's help line.
+    pub help: &'static str,
+    /// Its themes, as the Theme row lists them. A new theme of the kind goes here.
+    pub themes: &'static [(&'static str, &'static str)],
+    /// Where the group's last theme is kept, so choosing the group again brings it back.
+    pub key: &'static str,
+    /// The theme the group starts on.
+    pub first: ThemeId,
+}
 
-/// The themes under "Windows backgrounds", for the Theme row. A new desktop theme goes here
-/// and in [`has_desktop`].
-pub const DESKTOP_THEMES: &[(&str, &str)] = &[
-    ("xp", "Windows XP"),
-    ("aero", "Frutiger Aero"),
-    ("aero-dark", "Dark Aero"),
-];
+/// The same layout as System in other colours.
+pub const SYSTEM_THEMES: ThemeGroup = ThemeGroup {
+    look: "system-themes",
+    label: "System themes",
+    help: "System follows the computer.",
+    themes: &[
+        ("system", "System"),
+        ("ember", "Ember"),
+        ("paper", "Paper"),
+        ("ultramarine", "Ultramarine"),
+        ("phosphor", "Phosphor"),
+        ("graphite", "Graphite"),
+        ("dusk", "Dusk"),
+    ],
+    key: "orch.systemTheme",
+    first: ThemeId::System,
+};
 
-/// Where the desktop theme last picked is kept, so choosing "Windows backgrounds" again brings
-/// it back.
-pub const DESKTOP_THEME_KEY: &str = "orch.desktopTheme";
+/// A Windows desktop drawn behind the panels.
+pub const DESKTOP_THEMES: ThemeGroup = ThemeGroup {
+    look: "windows",
+    label: "Windows backgrounds (experimental)",
+    help: "Which Windows desktop sits behind the panels.",
+    themes: &[
+        ("xp", "Windows XP"),
+        ("aero", "Frutiger Aero"),
+        ("aero-dark", "Dark Aero"),
+    ],
+    key: "orch.desktopTheme",
+    first: ThemeId::Xp,
+};
 
-/// The Look row's choices: every theme, with the desktop themes folded into one entry where
-/// the first of them would be.
+pub const THEME_GROUPS: &[ThemeGroup] = &[SYSTEM_THEMES, DESKTOP_THEMES];
+
+/// The group a theme belongs to, if any.
+pub fn group_of(theme: ThemeId) -> Option<&'static ThemeGroup> {
+    THEME_GROUPS
+        .iter()
+        .find(|group| group.themes.iter().any(|(id, _)| *id == theme.as_str()))
+}
+
+/// The Look row's choices: every theme, with each group folded into one entry where its first
+/// theme would be.
 pub fn looks() -> Vec<(&'static str, &'static str)> {
     let mut out = Vec::new();
     for &(id, name) in THEMES {
-        if ThemeId::parse(id).is_some_and(has_desktop) {
-            if !out.contains(&DESKTOP_LOOK) {
-                out.push(DESKTOP_LOOK);
-            }
-        } else {
-            out.push((id, name));
+        let entry = match ThemeId::parse(id).and_then(group_of) {
+            Some(group) => (group.look, group.label),
+            None => (id, name),
+        };
+        if !out.contains(&entry) {
+            out.push(entry);
         }
     }
     out
@@ -51,33 +93,36 @@ pub fn looks() -> Vec<(&'static str, &'static str)> {
 
 /// What the Look row shows for a theme.
 pub fn look_of(theme: ThemeId) -> &'static str {
-    if has_desktop(theme) {
-        DESKTOP_LOOK.0
-    } else {
-        theme.as_str()
-    }
+    group_of(theme).map_or(theme.as_str(), |group| group.look)
 }
 
-/// The theme a Look choice turns on. "Windows backgrounds" brings back `last_desktop`.
-pub fn theme_for_look(value: &str, last_desktop: ThemeId) -> Option<ThemeId> {
-    if value == DESKTOP_LOOK.0 {
-        return Some(if has_desktop(last_desktop) {
-            last_desktop
-        } else {
-            ThemeId::Xp
-        });
+/// The theme a Look choice turns on. A group brings back its last theme from `remembered`.
+pub fn theme_for_look(value: &str, remembered: &[(&str, ThemeId)]) -> Option<ThemeId> {
+    if let Some(group) = THEME_GROUPS.iter().find(|group| group.look == value) {
+        let last = remembered
+            .iter()
+            .find(|(look, _)| *look == group.look)
+            .map(|(_, theme)| *theme)
+            .filter(|theme| group_of(*theme) == Some(group));
+        return Some(last.unwrap_or(group.first));
     }
-    ThemeId::parse(value).filter(|theme| !has_desktop(*theme))
+    ThemeId::parse(value).filter(|theme| group_of(*theme).is_none())
 }
 
-/// The desktop theme last picked, or Windows XP.
-pub fn load_desktop_theme(storage: &dyn ThemeStorage) -> ThemeId {
-    match storage.get_item(DESKTOP_THEME_KEY) {
-        Ok(Some(raw)) => ThemeId::parse(&raw)
-            .filter(|theme| has_desktop(*theme))
-            .unwrap_or(ThemeId::Xp),
-        _ => ThemeId::Xp,
-    }
+/// Each group's last theme, as `(look, theme)`.
+pub fn remembered_themes(storage: &dyn ThemeStorage) -> Vec<(&'static str, ThemeId)> {
+    THEME_GROUPS
+        .iter()
+        .map(|group| {
+            let last = match storage.get_item(group.key) {
+                Ok(Some(raw)) => {
+                    ThemeId::parse(&raw).filter(|theme| group_of(*theme) == Some(group))
+                }
+                _ => None,
+            };
+            (group.look, last.unwrap_or(group.first))
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,8 +219,8 @@ pub fn apply_theme(
         root.set_attribute("data-theme", id.as_str());
     }
     let _ = storage.set_item(THEME_KEY, id.as_str());
-    if has_desktop(id) {
-        let _ = storage.set_item(DESKTOP_THEME_KEY, id.as_str());
+    if let Some(group) = group_of(id) {
+        let _ = storage.set_item(group.key, id.as_str());
     }
     target.dispatch("themechange");
 }
@@ -403,56 +448,77 @@ mod tests {
     }
 
     #[test]
-    fn the_desktop_themes_sit_under_one_look() {
-        let looks = super::looks();
-        assert!(looks.contains(&super::DESKTOP_LOOK));
-        for (id, _) in super::DESKTOP_THEMES {
-            assert!(
-                !looks.iter().any(|(look, _)| look == id),
-                "{id} is folded in"
-            );
-            assert!(has_desktop(ThemeId::parse(id).unwrap()));
+    fn grouped_themes_sit_under_one_look_each() {
+        use super::{DESKTOP_THEMES, SYSTEM_THEMES, THEME_GROUPS, look_of, looks, theme_for_look};
+        let looks = looks();
+        let ids: Vec<&str> = looks.iter().map(|(id, _)| *id).collect();
+        assert_eq!(
+            ids,
+            ["system-themes", "orbit", "orchid", "windows", "crabd"]
+        );
+        for group in THEME_GROUPS {
+            for (id, _) in group.themes {
+                let theme = ThemeId::parse(id).unwrap();
+                assert_eq!(look_of(theme), group.look, "{id}");
+                assert_eq!(super::group_of(theme), Some(group));
+            }
         }
-        assert_eq!(
-            looks.len(),
-            super::THEMES.len() - super::DESKTOP_THEMES.len() + 1
-        );
+        // Every theme is reachable: on its own in Look, or in a group.
+        for (id, _) in super::THEMES {
+            let theme = ThemeId::parse(id).unwrap();
+            assert!(ids.contains(&look_of(theme)), "{id}");
+        }
         assert!(
-            looks.iter().position(|look| *look == super::DESKTOP_LOOK)
-                < looks.iter().position(|(id, _)| *id == "crabd")
+            DESKTOP_THEMES
+                .themes
+                .iter()
+                .all(|(id, _)| has_desktop(ThemeId::parse(id).unwrap()))
         );
+        assert_eq!(look_of(ThemeId::Orbit), "orbit");
 
-        assert_eq!(super::look_of(ThemeId::AeroDark), "windows");
-        assert_eq!(super::look_of(ThemeId::Dusk), "dusk");
+        let remembered = [("system-themes", ThemeId::Dusk), ("windows", ThemeId::Aero)];
+        assert_eq!(theme_for_look("windows", &remembered), Some(ThemeId::Aero));
         assert_eq!(
-            super::theme_for_look("windows", ThemeId::Aero),
-            Some(ThemeId::Aero)
+            theme_for_look("system-themes", &remembered),
+            Some(ThemeId::Dusk)
         );
         assert_eq!(
-            super::theme_for_look("windows", ThemeId::Dusk),
+            theme_for_look("system-themes", &[]),
+            Some(SYSTEM_THEMES.first)
+        );
+        assert_eq!(
+            theme_for_look("windows", &[("windows", ThemeId::Dusk)]),
             Some(ThemeId::Xp)
         );
+        assert_eq!(theme_for_look("orchid", &remembered), Some(ThemeId::Orchid));
         assert_eq!(
-            super::theme_for_look("paper", ThemeId::Aero),
-            Some(ThemeId::Paper)
+            theme_for_look("paper", &remembered),
+            None,
+            "grouped themes come from Theme"
         );
-        assert_eq!(super::theme_for_look("aero", ThemeId::Xp), None);
 
         let mut storage = Memory {
             data: BTreeMap::new(),
             fail: false,
         };
-        assert_eq!(super::load_desktop_theme(&storage), ThemeId::Xp);
+        assert_eq!(
+            super::remembered_themes(&storage),
+            vec![("system-themes", ThemeId::System), ("windows", ThemeId::Xp)]
+        );
         let mut root = Attrs {
             data: BTreeMap::new(),
         };
         let mut target = Counter(0);
         apply_theme(ThemeId::AeroDark, &mut storage, &mut root, &mut target);
         apply_theme(ThemeId::Paper, &mut storage, &mut root, &mut target);
+        apply_theme(ThemeId::Orbit, &mut storage, &mut root, &mut target);
         assert_eq!(
-            super::load_desktop_theme(&storage),
-            ThemeId::AeroDark,
-            "kept through a plain theme"
+            super::remembered_themes(&storage),
+            vec![
+                ("system-themes", ThemeId::Paper),
+                ("windows", ThemeId::AeroDark)
+            ],
+            "each group keeps its own"
         );
     }
 

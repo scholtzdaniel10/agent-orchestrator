@@ -691,7 +691,7 @@ pub fn App() -> Element {
                             theme::apply_theme(next, &mut WebStore, &mut WebRoot, &mut WebTarget);
                         }),
                         windows: windows(),
-                        desktop_theme: theme::load_desktop_theme(&WebStore),
+                        remembered_themes: theme::remembered_themes(&WebStore),
                         on_windows: Callback::new(move |next: WindowSpacing| {
                             windows.set(next);
                             theme::apply_window_spacing(next, &mut WebStore, &mut WebRoot);
