@@ -195,6 +195,17 @@ impl ClaudeAdapter {
             args.push("--resume".to_string());
             args.push(resume.to_string());
         }
+        // A worker with a screen reaches it through one MCP server of its own.
+        let screen = opts.computer.as_ref().filter(|_| opts.bridge.is_none());
+        if let Some(screen) = screen {
+            let config = crate::computer::write_claude_config(screen)?;
+            args.push("--mcp-config".to_string());
+            args.push(path_string(&config));
+            if job_access(opts) != JobAccess::Full {
+                args.push("--allowedTools".to_string());
+                args.push(crate::computer::claude_tools(screen).join(","));
+            }
+        }
         if let Some(bridge) = &opts.bridge {
             std::fs::create_dir_all(cwd)?;
             let config = write_mcp_config(bridge)?;
@@ -234,7 +245,11 @@ impl ClaudeAdapter {
             args.push(model.to_string());
         }
         args.push("--append-system-prompt".to_string());
-        args.push(LEGATE_NOTE.to_string());
+        args.push(if screen.is_some() {
+            format!("{LEGATE_NOTE}\n\n{}", crate::computer::NOTE)
+        } else {
+            LEGATE_NOTE.to_string()
+        });
         let plugins = lock(&self.plugins).clone();
         let dirs = if opts.bridge.is_some() {
             &plugins.lead
@@ -635,7 +650,14 @@ fn claude_title(name: &str, tool: StepTool, input: &Value, cwd: Option<&str>) ->
         StepTool::Web => string_arg(input, &["query", "url"])
             .map(|query| first_line(query).to_string())
             .unwrap_or_else(|| name.to_string()),
-        StepTool::Mcp => name.rsplit("__").next().unwrap_or(name).to_string(),
+        StepTool::Mcp => {
+            let short = name.rsplit("__").next().unwrap_or(name);
+            let screen = format!("mcp__{}__", crate::computer::SERVER);
+            name.starts_with(&screen)
+                .then(|| crate::computer::step_title(short, input))
+                .flatten()
+                .unwrap_or_else(|| short.to_string())
+        }
         _ => name.to_string(),
     }
 }

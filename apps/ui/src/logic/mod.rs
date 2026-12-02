@@ -26,4 +26,5 @@ pub mod worktree_label;
 
 pub mod project_workspace;
 
+pub mod screens;
 pub mod workflow_setup;

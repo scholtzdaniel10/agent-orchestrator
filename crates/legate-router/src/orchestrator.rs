@@ -87,6 +87,8 @@ pub struct SubmitExtra {
     pub base: Option<String>,
     pub title: Option<String>,
     pub project: Option<String>,
+    /// The job works on a screen.
+    pub computer: Option<legate_core::ComputerUse>,
 }
 
 pub enum CwdSource {
@@ -137,6 +139,7 @@ struct InternalJob {
     owner_id: Option<String>,
     heartbeat_at: Option<i64>,
     cancel_requested: bool,
+    computer: Option<legate_core::ComputerUse>,
 }
 
 impl InternalJob {
@@ -178,6 +181,8 @@ struct Inner {
     candidates: Vec<ProviderId>,
     problems: HashMap<ProviderId, PlanProblem>,
     versions: HashMap<ProviderId, Option<String>>,
+    /// Open screens, by job: the MCP server each job's runs reach their screen through.
+    screen_bridges: HashMap<String, legate_core::BridgeInfo>,
 }
 
 impl Inner {
@@ -205,6 +210,7 @@ impl Inner {
             candidates: Vec::new(),
             problems: HashMap::new(),
             versions: HashMap::new(),
+            screen_bridges: HashMap::new(),
         }
     }
 }
@@ -231,6 +237,7 @@ pub struct Orchestrator {
     workspaces: Option<Rc<dyn Workspaces>>,
     on_changes: Option<Rc<dyn Fn()>>,
     owner_id: String,
+    screens: std::cell::RefCell<Option<Rc<dyn crate::ports::Screens>>>,
 }
 
 pub struct Subscription {
@@ -293,7 +300,13 @@ impl Orchestrator {
             workspaces: opts.workspaces,
             on_changes: opts.on_changes,
             owner_id,
+            screens: std::cell::RefCell::new(None),
         }))
+    }
+
+    /// Where jobs that use a computer get their screens. Without it such jobs run without one.
+    pub fn set_screens(&self, screens: Rc<dyn crate::ports::Screens>) {
+        *self.screens.borrow_mut() = Some(screens);
     }
 
     pub fn owner_id(&self) -> &str {
@@ -422,6 +435,7 @@ impl Orchestrator {
             owner_id: Some(self.owner_id.clone()),
             heartbeat_at: Some(now),
             cancel_requested: false,
+            computer: extra.computer,
         };
         {
             let mut inner = self.inner.borrow_mut();
@@ -900,7 +914,9 @@ impl Orchestrator {
                 .jobs
                 .get(&id)
                 .is_some_and(InternalJob::edits);
-            if edits {
+            if self.wants_screen(&id) {
+                self.spawn_with_screen(id, provider, edits);
+            } else if edits {
                 self.spawn_edit(id, provider);
             } else {
                 match self.launch(&id, provider) {
@@ -913,6 +929,123 @@ impl Orchestrator {
                     }
                 }
             }
+        }
+    }
+
+    /// The job asked for a computer and its screen is not open yet.
+    fn wants_screen(&self, job_id: &str) -> bool {
+        let inner = self.inner.borrow();
+        self.screens.borrow().is_some()
+            && !inner.screen_bridges.contains_key(job_id)
+            && inner
+                .jobs
+                .get(job_id)
+                .is_some_and(|job| job.computer.is_some())
+    }
+
+    /// Open the job's screen, then run it as usual.
+    fn spawn_with_screen(&self, job_id: String, provider: ProviderId, edits: bool) {
+        let Some(orch) = self.this.upgrade() else {
+            return;
+        };
+        let started_at = self.clock.now_ms();
+        tokio::task::spawn_local(async move {
+            let instant = Instant::now();
+            if let Err(message) = orch.open_screen(&job_id).await {
+                if !orch.finish_cancelled(
+                    &job_id,
+                    provider,
+                    started_at,
+                    elapsed_ms(instant),
+                    None,
+                    None,
+                ) {
+                    orch.fail_screen(&job_id, &message);
+                }
+                orch.after_drive(&job_id, provider, false);
+                return;
+            }
+            let changed = if edits {
+                orch.drive_edit(&job_id, provider, started_at, instant)
+                    .await
+            } else {
+                match orch.launch(&job_id, provider) {
+                    Ok(prepared) => {
+                        orch.drive_prepared(&job_id, provider, started_at, instant, prepared)
+                            .await
+                    }
+                    Err(error) => {
+                        orch.fail_launch(
+                            &job_id,
+                            provider,
+                            &error,
+                            started_at,
+                            elapsed_ms(instant),
+                        );
+                        false
+                    }
+                }
+            };
+            orch.after_drive(&job_id, provider, changed);
+        });
+    }
+
+    async fn open_screen(&self, job_id: &str) -> Result<(), String> {
+        let Some(screens) = self.screens.borrow().clone() else {
+            return Ok(());
+        };
+        let request = {
+            let inner = self.inner.borrow();
+            let Some(job) = inner.jobs.get(job_id) else {
+                return Err("the job is gone".to_string());
+            };
+            let Some(computer) = job.computer.clone() else {
+                return Ok(());
+            };
+            let title = job
+                .title
+                .clone()
+                .unwrap_or_else(|| job.original_prompt.chars().take(60).collect());
+            crate::ports::ScreenJob {
+                id: job_id.to_string(),
+                title,
+                computer,
+                access: job.access,
+            }
+        };
+        let bridge = screens.open(request).await?;
+        self.inner
+            .borrow_mut()
+            .screen_bridges
+            .insert(job_id.to_string(), bridge);
+        Ok(())
+    }
+
+    fn fail_screen(&self, job_id: &str, message: &str) {
+        if let Some(job) = self.inner.borrow_mut().jobs.get_mut(job_id) {
+            job.status = JobStatus::Failed;
+            job.error = Some(format!("could not open its screen: {message}"));
+        }
+        self.emit_status(job_id);
+    }
+
+    /// Close the job's screen once the job has ended.
+    fn close_screen_if_done(&self, job_id: &str) {
+        let done = {
+            let inner = self.inner.borrow();
+            inner
+                .jobs
+                .get(job_id)
+                .is_none_or(|job| matches!(job.status, JobStatus::Done | JobStatus::Failed))
+        };
+        if !done {
+            return;
+        }
+        let opened = self.inner.borrow_mut().screen_bridges.remove(job_id);
+        let screens = self.screens.borrow().clone();
+        if let (Some(_), Some(screens)) = (opened, screens) {
+            let job_id = job_id.to_string();
+            tokio::task::spawn_local(async move { screens.close(&job_id).await });
         }
     }
 
@@ -1163,6 +1296,7 @@ impl Orchestrator {
             callback();
         }
         self.clear_slot(provider, job_id);
+        self.close_screen_if_done(job_id);
         self.pump_plan(provider);
         self.resolve_idle();
     }
@@ -1264,8 +1398,10 @@ impl Orchestrator {
             .jobs
             .get(job_id)
             .is_some_and(InternalJob::edits);
+        let computer = self.inner.borrow().screen_bridges.get(job_id).cloned();
         RunOptions {
             access,
+            computer,
             edit: edits.then_some(true),
             model: self
                 .model_for
@@ -2482,7 +2618,7 @@ fn unrecognized_model(text: &str) -> Option<String> {
 }
 
 fn to_record(job: &InternalJob) -> JobRecord {
-    JobRecord {
+    let mut record = JobRecord {
         id: job.id.clone(),
         job_type: job.job_type,
         prompt: job.prompt.clone(),
@@ -2513,7 +2649,9 @@ fn to_record(job: &InternalJob) -> JobRecord {
         heartbeat_at: job.heartbeat_at,
         cancel_requested: job.cancel_requested.then_some(true),
         extra: std::collections::BTreeMap::new(),
-    }
+    };
+    record.set_computer(job.computer.as_ref());
+    record
 }
 
 fn empty_record(id: &str) -> JobRecord {
@@ -2578,6 +2716,7 @@ fn clone_job(job: &InternalJob) -> InternalJob {
         owner_id: job.owner_id.clone(),
         heartbeat_at: job.heartbeat_at,
         cancel_requested: job.cancel_requested,
+        computer: job.computer.clone(),
     }
 }
 
@@ -2587,7 +2726,9 @@ fn from_record(record: JobRecord, project: String, created_at: i64) -> InternalJ
         None if record.edit == Some(true) => JobAccess::Edit,
         None => JobAccess::Read,
     };
+    let computer = record.computer();
     InternalJob {
+        computer,
         id: record.id,
         job_type: record.job_type,
         original_prompt: record.prompt.clone(),

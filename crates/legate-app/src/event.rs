@@ -1,6 +1,6 @@
 //! Pushes the renderer used to receive on `on*` IPC channels.
 
-use legate_core::{ChangeSet, JobRecord, LeadMessage, PlanStatus, Prefs, TerminalInfo};
+use legate_core::{ChangeSet, JobRecord, LeadMessage, PlanStatus, Prefs, ScreenInfo, TerminalInfo};
 use legate_lead::{Goal, Trigger};
 use serde::{Deserialize, Serialize};
 
@@ -36,4 +36,6 @@ pub enum AppEvent {
     TerminalUpdate { info: TerminalInfo, removed: bool },
     /// `chats:update` — chats the chat sync changed (mirrored from Claude Code sessions).
     Chats { changed: Vec<String> },
+    /// `screens:update` — every screen agents use, open ones first.
+    Screens(Vec<ScreenInfo>),
 }

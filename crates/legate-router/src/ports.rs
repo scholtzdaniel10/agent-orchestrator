@@ -6,7 +6,9 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use legate_core::{AgentEvent, ChangedFile, ProviderId, RunOptions};
+use legate_core::{
+    AgentEvent, BridgeInfo, ChangedFile, ComputerUse, JobAccess, ProviderId, RunOptions,
+};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 
@@ -78,4 +80,23 @@ pub trait Clock {
     fn clear_interval(&self, id: u64);
     fn set_timeout(&self, wait_ms: i64, cb: std::rc::Rc<dyn Fn()>) -> u64;
     fn clear_timeout(&self, id: u64);
+}
+
+/// A job that asked for a computer.
+#[derive(Clone, Debug)]
+pub struct ScreenJob {
+    pub id: String,
+    pub title: String,
+    pub computer: ComputerUse,
+    pub access: JobAccess,
+}
+
+/// Screens for jobs that use a computer: Legate's browser, a virtual desktop, or the person's
+/// own desktop. The orchestrator opens one before such a job's run starts and closes it when
+/// the job ends.
+pub trait Screens {
+    /// Open the job's screen. Returns the MCP server its run reaches the screen through, or
+    /// why it could not open (the job then fails with that reason).
+    fn open(&self, job: ScreenJob) -> BoxFuture<'_, Result<BridgeInfo, String>>;
+    fn close(&self, job_id: &str) -> BoxFuture<'_, ()>;
 }

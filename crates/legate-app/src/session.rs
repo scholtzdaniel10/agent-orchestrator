@@ -326,6 +326,8 @@ pub(crate) struct World {
     pub bundled: AgentPlugins,
     pub bridge: legate_bridge::Bridge,
     pub missed: Rc<RefCell<HashMap<String, JobRecord>>>,
+    /// Screens for computer use.
+    pub screens: Arc<legate_computer::Hub>,
     /// Keeps the store subscription alive for the life of the process.
     pub _watch: WatchGuard,
     pub _job_sub: Subscription,
@@ -401,6 +403,7 @@ async fn run_loop(world: World, mut rx: mpsc::UnboundedReceiver<Command>) {
         let _ = bridge.close().await;
     }
     let _ = world.bridge.close().await;
+    world.screens.close_all().await;
 }
 
 async fn boot(
@@ -532,6 +535,11 @@ async fn boot(
     })
     .map_err(|err| AppError::message(err.to_string()))?;
     orch.set_off_plans(prefs.off_plans.clone());
+    let screens = legate_computer::Hub::new(data_dir.clone(), prefs.computer.clone());
+    orch.set_screens(Rc::new(crate::screens::JobScreens {
+        hub: Arc::clone(&screens),
+    }));
+    crate::screens::forward(&screens, events.clone());
     orch.init().await;
 
     let jobs: Rc<dyn legate_lead::JobSink> = Rc::new(OrchJobs::new(Rc::clone(&orch)));
@@ -958,6 +966,7 @@ async fn boot(
         bundled,
         bridge,
         missed,
+        screens,
         _watch: watch,
         _job_sub: job_sub,
         _lead_unsub: lead_unsub,

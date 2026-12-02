@@ -167,10 +167,21 @@ impl ProviderAdapter for CodexAdapter {
         if let Some(bridge) = &opts.bridge {
             env.insert("LEGATE_MCP_TOKEN".into(), bridge.token.clone());
         }
+        let screen = opts.computer.as_ref().filter(|_| opts.bridge.is_none());
+        if let Some(screen) = screen {
+            env.insert(
+                crate::computer::CODEX_TOKEN_ENV.into(),
+                screen.token.clone(),
+            );
+        }
+        let prompt = match screen {
+            Some(_) => format!("{prompt}\n\n{}", crate::computer::NOTE),
+            None => prompt.to_string(),
+        };
         process::spawn_cli(process::SpawnSpec {
             bin: self.bin.clone(),
             args: run_args(opts),
-            prompt: crate::note::with_legate_note(prompt),
+            prompt: crate::note::with_legate_note(&prompt),
             cwd: cwd.to_path_buf(),
             env: Some(env),
             parse: Arc::new(move |line| parse_line(line, &mut lock(&state))),
@@ -294,6 +305,9 @@ fn run_args(opts: &RunOptions) -> Vec<String> {
     }
     if !lead {
         args.extend(["-c".into(), "mcp_servers={}".into()]);
+        if let Some(screen) = &opts.computer {
+            args.extend(crate::computer::codex_overrides(screen));
+        }
         // The native Windows CLI requires an explicit backend when user config is ignored.
         // Use the supported legacy backend; MXC is not available on all installations.
         if cfg!(windows) {
@@ -449,11 +463,14 @@ fn item_events(item: &Value, ended: bool) -> Vec<AgentEvent> {
                 .as_str()
                 .or_else(|| item["command"].as_str()),
         ),
-        "mcp_tool_call" => (
-            StepTool::Mcp,
-            item["tool"].as_str().unwrap_or("MCP tool").into(),
-            None,
-        ),
+        "mcp_tool_call" => {
+            let tool = item["tool"].as_str().unwrap_or("MCP tool");
+            let title = (item["server"].as_str() == Some(crate::computer::SERVER))
+                .then(|| crate::computer::step_title(tool, &item["arguments"]))
+                .flatten()
+                .unwrap_or_else(|| tool.to_string());
+            (StepTool::Mcp, title, None)
+        }
         "web_search" => (
             StepTool::Web,
             item["query"].as_str().unwrap_or("Web search").into(),
@@ -676,5 +693,40 @@ mod tests {
             matches!(&edit[0],AgentEvent::Step{tool:StepTool::Edit,edit:Some(file),..} if file.path=="src/lib.rs")
         );
         assert!(adapter.parse_events("not JSON").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod screen_tests {
+    use super::*;
+    use legate_core::BridgeInfo;
+
+    #[test]
+    fn a_worker_with_a_screen_adds_only_the_screen_server() {
+        let opts = RunOptions {
+            computer: Some(BridgeInfo {
+                url: "http://127.0.0.1:7/mcp".to_string(),
+                token: "screen-token".to_string(),
+                tools: vec!["computer".to_string()],
+            }),
+            ..RunOptions::default()
+        };
+        let args = run_args(&opts);
+        let empty = args.iter().position(|arg| arg == "mcp_servers={}").unwrap();
+        let url = args
+            .iter()
+            .position(|arg| arg == "mcp_servers.computer.url=\"http://127.0.0.1:7/mcp\"")
+            .unwrap();
+        assert!(
+            url > empty,
+            "the screen server is added after the user's are cleared"
+        );
+        assert!(args.contains(
+            &"mcp_servers.computer.bearer_token_env_var=\"LEGATE_SCREEN_TOKEN\"".to_string()
+        ));
+        assert!(
+            !args.iter().any(|arg| arg.contains("screen-token")),
+            "the token stays out of argv"
+        );
     }
 }

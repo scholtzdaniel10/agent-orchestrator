@@ -675,6 +675,7 @@ async fn with_propose_the_lead_gets_propose_jobs_instead_of_send_job_and_nothing
                     access: JobAccess::Edit,
                     worker: None,
                     prompt: "Move the queue".to_string(),
+                    computer: None,
                 },
                 ProposedJob {
                     title: "Review".to_string(),
@@ -682,6 +683,7 @@ async fn with_propose_the_lead_gets_propose_jobs_instead_of_send_job_and_nothing
                     access: JobAccess::Read,
                     worker: Some(ProviderId::Claude),
                     prompt: "Check it".to_string(),
+                    computer: None,
                 },
             ],
         }
@@ -782,6 +784,7 @@ fn proposed_jobs_checks_a_plan_the_person_edited() {
             access: JobAccess::Full,
             worker: None,
             prompt: "fix it".to_string(),
+            computer: None,
         }]
     );
     assert!(

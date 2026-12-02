@@ -4,6 +4,7 @@ mod adapter;
 mod claude;
 pub mod claude_history;
 mod codex;
+pub mod computer;
 mod cursor;
 pub mod cursor_history;
 mod edit_size;

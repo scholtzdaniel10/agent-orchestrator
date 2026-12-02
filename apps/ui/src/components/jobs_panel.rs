@@ -288,6 +288,13 @@ fn job_row(
     let failover = failover_chain(&job);
     let parts = meta_parts(&job);
     let row_id = format!("job-{id}");
+    // A job that works on a screen: what kind, and its screen if one is open or just closed.
+    let computer = job.computer();
+    let store = try_consume_context::<crate::state::Store>();
+    let screen = store.and_then(|store| {
+        crate::logic::screens::screen_of_job(&store.screens.read(), &job.id)
+            .map(|screen| screen.id.clone())
+    });
     rsx! {
         div {
             key: "{id}",
@@ -344,6 +351,23 @@ fn job_row(
             }
             div { class: "job-meta",
                 {meta_line(&parts)}
+                if let Some(computer) = computer {
+                    span { class: "job-computer", title: "This job works on a screen", "{computer.label()}" }
+                    if let (Some(screen), Some(mut store)) = (screen, store) {
+                        button {
+                            r#type: "button",
+                            class: "btn btn-quiet btn-compact",
+                            onclick: move |event| {
+                                event.stop_propagation();
+                                store.focus_screen.set(Some(screen.clone()));
+                                store.drawer_tab.set("screens".into());
+                                store.drawer_open.set(true);
+                            },
+                            onkeydown: move |event| event.stop_propagation(),
+                            "Watch"
+                        }
+                    }
+                }
                 if let Some(change_id) = change_id.clone() {
                     button {
                         r#type: "button",

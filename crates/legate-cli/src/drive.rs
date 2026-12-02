@@ -78,6 +78,8 @@ pub struct JobRequest {
     pub prompt: String,
     pub provider: Option<ProviderId>,
     pub access: JobAccess,
+    /// The job works on a screen.
+    pub computer: Option<legate_core::ComputerUse>,
 }
 
 /// Drops the listener when dropped.

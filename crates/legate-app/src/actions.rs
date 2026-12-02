@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use legate_core::{
     BranchStatus, FileContent, FileList, JobAccess, JobRecord, JobStatus, JobType, LeadChat,
@@ -100,6 +101,142 @@ impl World {
                     ..SubmitExtra::default()
                 },
             ))
+        })
+    }
+
+    /// A job that works on a screen.
+    pub fn submit_computer_job(
+        &self,
+        job_type: JobType,
+        prompt: String,
+        provider: Option<ProviderId>,
+        access: Option<JobAccess>,
+        computer: legate_core::ComputerUse,
+    ) -> Task<JobRecord> {
+        if prompt.trim().is_empty() {
+            return fail("empty prompt");
+        }
+        let orch = Rc::clone(&self.orch);
+        Box::pin(async move {
+            Ok(orch.submit(
+                job_type,
+                &prompt,
+                provider,
+                access.map(SubmitAccess::Level),
+                SubmitExtra {
+                    computer: Some(computer),
+                    ..SubmitExtra::default()
+                },
+            ))
+        })
+    }
+
+    pub fn list_screens(&self) -> Task<Vec<legate_core::ScreenInfo>> {
+        ready(Ok(self.screens.list()))
+    }
+
+    /// The person opens a screen themselves, for example to sign in to a site once so later
+    /// jobs find it signed in.
+    pub fn open_screen(
+        &self,
+        kind: legate_core::ScreenKind,
+        mode: Option<legate_core::ScreenMode>,
+        url: Option<String>,
+    ) -> Task<legate_core::ScreenInfo> {
+        let hub = Arc::clone(&self.screens);
+        Box::pin(async move {
+            let title = match kind {
+                legate_core::ScreenKind::Browser => "Your browser session",
+                legate_core::ScreenKind::Virtual => "Virtual desktop",
+                legate_core::ScreenKind::Desktop => "Your desktop",
+            };
+            let request = legate_computer::OpenRequest {
+                kind,
+                mode,
+                url,
+                title: title.to_string(),
+                job: None,
+                access: JobAccess::Read,
+            };
+            let opened = tokio::spawn(async move { hub.open(request).await })
+                .await
+                .map_err(|err| AppError::message(err.to_string()))?;
+            let (info, _) = opened.map_err(|err| AppError::message(err.to_string()))?;
+            Ok(info)
+        })
+    }
+
+    pub fn close_screen(&self, id: String) -> Task<()> {
+        let hub = Arc::clone(&self.screens);
+        Box::pin(async move {
+            let _ = tokio::spawn(async move { hub.close(&id).await }).await;
+            Ok(())
+        })
+    }
+
+    pub fn dismiss_screen(&self, id: String) -> Task<()> {
+        self.screens.dismiss(&id);
+        ready(Ok(()))
+    }
+
+    pub fn take_over_screen(&self, id: String) -> Task<()> {
+        ready(
+            self.screens
+                .take_over(&id)
+                .map_err(|err| AppError::message(err.to_string())),
+        )
+    }
+
+    pub fn hand_back_screen(&self, id: String) -> Task<()> {
+        ready(
+            self.screens
+                .hand_back(&id)
+                .map_err(|err| AppError::message(err.to_string())),
+        )
+    }
+
+    pub fn set_screen_mode(&self, id: String, mode: legate_core::ScreenMode) -> Task<()> {
+        let hub = Arc::clone(&self.screens);
+        Box::pin(async move {
+            let changed = tokio::spawn(async move { hub.set_mode(&id, mode).await })
+                .await
+                .map_err(|err| AppError::message(err.to_string()))?;
+            changed.map_err(|err| AppError::message(err.to_string()))
+        })
+    }
+
+    pub fn screen_input(&self, id: String, input: legate_core::PersonInput) -> Task<()> {
+        let hub = Arc::clone(&self.screens);
+        Box::pin(async move {
+            let done = tokio::spawn(async move { hub.person_input(&id, input).await })
+                .await
+                .map_err(|err| AppError::message(err.to_string()))?;
+            done.map_err(|err| AppError::message(err.to_string()))
+        })
+    }
+
+    /// What computer use can do on this machine, for Settings.
+    pub fn computer_status(&self) -> Task<Value> {
+        let prefs = self.settings.borrow().prefs().computer;
+        Box::pin(async move {
+            let browser = legate_computer::browser::find_browser(&prefs.browser)
+                .map(|path| path.display().to_string());
+            let distro = Some(prefs.wsl_distro.clone()).filter(|distro| !distro.is_empty());
+            let host = legate_computer::virtual_display::Host::default_for_platform(distro);
+            let virtual_desktop =
+                tokio::spawn(async move { legate_computer::virtual_display::check(&host).await })
+                    .await
+                    .map_err(|err| AppError::message(err.to_string()))?;
+            Ok(serde_json::json!({
+                "browser": browser,
+                "virtual": {
+                    "ready": virtual_desktop.ready,
+                    "missing": virtual_desktop.missing,
+                    "install": virtual_desktop.install,
+                    "note": virtual_desktop.note,
+                },
+                "desktop": cfg!(windows),
+            }))
         })
     }
 
@@ -1195,6 +1332,9 @@ impl World {
         if previous.max_parallel != prefs.max_parallel {
             self.orch
                 .set_max_parallel(prefs.max_parallel.unwrap_or(self.rules_max));
+        }
+        if previous.computer != prefs.computer {
+            self.screens.set_prefs(prefs.computer.clone());
         }
         if previous.lead_mode != prefs.lead_mode {
             *self

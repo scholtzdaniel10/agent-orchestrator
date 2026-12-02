@@ -415,6 +415,7 @@ async fn run_effects<D: Drive>(
                         prompt,
                         provider,
                         access,
+                        computer: None,
                     })
                     .await?;
                 push(

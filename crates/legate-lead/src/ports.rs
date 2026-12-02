@@ -110,6 +110,8 @@ pub struct JobRequest {
     pub base: Option<String>,
     pub group: Option<String>,
     pub project: Option<String>,
+    /// The job works on a screen.
+    pub computer: Option<legate_core::ComputerUse>,
 }
 
 impl Default for JobRequest {
@@ -126,6 +128,7 @@ impl Default for JobRequest {
             base: None,
             group: None,
             project: None,
+            computer: None,
         }
     }
 }

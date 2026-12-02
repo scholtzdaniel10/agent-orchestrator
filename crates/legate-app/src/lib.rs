@@ -18,6 +18,7 @@ mod handle;
 mod options;
 mod paths;
 mod plugins;
+mod screens;
 mod session;
 mod usage;
 mod watchdog;
@@ -41,5 +42,6 @@ pub use legate_core::{
     AppInfo, ChangeSet, FileContent, FileList, JobAccess, JobRecord, JobType, LeadChat,
     LeadMessage, PlanStatus, Prefs, ProjectEntry, ProjectInfo, ProviderId,
 };
+pub use legate_core::{ComputerUse, PersonInput, ScreenInfo, ScreenKind, ScreenMode};
 pub use legate_git::{CommitDetail, CommitPage, MergeOutcome, OpenedPr};
 pub use legate_lead::{Goal, Requirement, Routine, Trigger};

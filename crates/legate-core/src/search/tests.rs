@@ -70,6 +70,7 @@ fn title_only_hit_keeps_a_matching_message_when_available() {
             access: JobAccess::Read,
             worker: None,
             prompt: "Check spacing".into(),
+            computer: None,
         }],
         status: ProposalStatus::Waiting,
         job_ids: None,

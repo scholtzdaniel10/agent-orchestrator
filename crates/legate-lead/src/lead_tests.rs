@@ -489,6 +489,7 @@ impl JobSink for OrchJobs {
                 base: request.base,
                 title: request.title,
                 project: request.project,
+                computer: request.computer,
             },
         ))
     }
@@ -702,6 +703,7 @@ fn job(title: &str, prompt: &str) -> ProposedJob {
         access: JobAccess::Read,
         worker: None,
         prompt: prompt.to_string(),
+        computer: None,
     }
 }
 

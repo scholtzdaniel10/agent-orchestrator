@@ -3717,3 +3717,116 @@ fn a_long_session_keeps_at_most_200_finished_jobs() {
         .await;
     });
 }
+
+struct FakeScreens {
+    opened: RefCell<Vec<legate_router::ScreenJob>>,
+    closed: RefCell<Vec<String>>,
+    fail: Option<String>,
+}
+
+impl legate_router::Screens for FakeScreens {
+    fn open(
+        &self,
+        job: legate_router::ScreenJob,
+    ) -> BoxFuture<'_, Result<legate_core::BridgeInfo, String>> {
+        let reply = match &self.fail {
+            Some(message) => Err(message.clone()),
+            None => Ok(legate_core::BridgeInfo {
+                url: format!("http://127.0.0.1:9/{}", job.id),
+                token: "t".to_string(),
+                tools: vec!["computer".to_string()],
+            }),
+        };
+        self.opened.borrow_mut().push(job);
+        Box::pin(async move { reply })
+    }
+
+    fn close(&self, job_id: &str) -> BoxFuture<'_, ()> {
+        self.closed.borrow_mut().push(job_id.to_string());
+        Box::pin(async {})
+    }
+}
+
+fn browser_job(orch: &Orchestrator, prompt: &str) -> JobRecord {
+    orch.submit(
+        JobType::Review,
+        prompt,
+        None,
+        None,
+        SubmitExtra {
+            title: Some("Check the site".to_string()),
+            computer: legate_core::ComputerUse::parse_short("browser").unwrap(),
+            ..SubmitExtra::default()
+        },
+    )
+}
+
+#[test]
+fn a_job_that_uses_a_computer_runs_with_its_screen_and_closes_it_after() {
+    drive(async {
+        let claude = FakeAdapter::new(ProviderId::Claude, vec![ok("seen"), ok("plain")]);
+        with_orch(
+            vec![claude.clone()],
+            Opts::default(),
+            |orch, _| async move {
+                let screens = Rc::new(FakeScreens {
+                    opened: RefCell::new(Vec::new()),
+                    closed: RefCell::new(Vec::new()),
+                    fail: None,
+                });
+                orch.set_screens(screens.clone());
+                let job = browser_job(&orch, "look at the page");
+                assert_eq!(
+                    job.computer().map(|computer| computer.short()),
+                    Some("browser"),
+                    "the record keeps what the job asked for"
+                );
+                orch.idle().await;
+                wait_for(|| !screens.closed.borrow().is_empty()).await;
+                let opened = screens.opened.borrow().clone();
+                assert_eq!(opened.len(), 1);
+                assert_eq!(opened[0].title, "Check the site");
+                assert_eq!(opened[0].access, JobAccess::Read);
+                let seen = claude.options.borrow()[0].computer.clone().unwrap();
+                assert_eq!(seen.url, format!("http://127.0.0.1:9/{}", job.id));
+                assert_eq!(*screens.closed.borrow(), vec![job.id.clone()]);
+                assert_eq!(orch.get(&job.id).unwrap().status, JobStatus::Done);
+
+                // A job without a computer gets no screen.
+                go(&orch, JobType::Planning, "plain");
+                orch.idle().await;
+                assert!(claude.options.borrow()[1].computer.is_none());
+                assert_eq!(screens.opened.borrow().len(), 1);
+            },
+        )
+        .await;
+    });
+}
+
+#[test]
+fn a_screen_that_cannot_open_fails_its_job_without_a_run() {
+    drive(async {
+        let claude = FakeAdapter::new(ProviderId::Claude, vec![ok("never")]);
+        with_orch(
+            vec![claude.clone()],
+            Opts::default(),
+            |orch, _| async move {
+                orch.set_screens(Rc::new(FakeScreens {
+                    opened: RefCell::new(Vec::new()),
+                    closed: RefCell::new(Vec::new()),
+                    fail: Some("a browser screen needs Chrome or Edge".to_string()),
+                }));
+                let job = browser_job(&orch, "look");
+                orch.idle().await;
+                let job = orch.get(&job.id).unwrap();
+                assert_eq!(job.status, JobStatus::Failed);
+                assert_eq!(
+                    job.error.as_deref(),
+                    Some("could not open its screen: a browser screen needs Chrome or Edge")
+                );
+                assert!(claude.received.borrow().is_empty(), "no run starts");
+            },
+        )
+        .await;
+    });
+}

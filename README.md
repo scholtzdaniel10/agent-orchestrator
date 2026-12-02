@@ -14,6 +14,7 @@ It is a **Rust** workspace: a Tauri 2 + Dioxus desktop app and a `legate` comman
 
 - **No API bill for cloud plans.** Legate drives Claude Code, Codex, and the Cursor CLI on subscriptions you already pay for, and routes work by job type and remaining allowance. Coding prefers Grok (on your Cursor plan); planning and review prefer Claude. Local jobs use your own GPU or CPU.
 - **Nothing is a black box.** Every file an agent reads, every edit, and every command appears as it happens, in the app and on the command line.
+- **Agents that can use a computer.** A job can get a screen of its own: Legate's browser, a virtual Linux desktop, or (if you allow it) your desktop. It runs in the background without taking focus, or in a window you watch. Either way you see it live in Screens and can take over at any time. See [Computer use](#computer-use).
 - **Agentic, with you in charge.** Give a goal and, if you like, a check such as `cargo test`. Legate plans a round, runs agents in parallel worktrees, folds their work together, and runs the check, asking you before every round (unless you pass `--yes`). Triggers start goals on a schedule, or when CI fails, an issue is opened, or your default branch breaks.
 
 |                                 | One agent CLI on its own   | With Legate                                              |
@@ -24,6 +25,7 @@ It is a **Rust** workspace: a Tauri 2 + Dioxus desktop app and a `legate` comman
 | Keep going until the tests pass | You re-prompt              | Goals: rounds you approve, a check after each            |
 | Work that starts itself         | No                         | Triggers: schedules, CI failures, new issues             |
 | Review and merge                | Git by hand                | Diffs per worktree, merge with one click                 |
+| Using a website or an app       | Set up a browser tool yourself | A screen per job, in the background or visible, watched live |
 
 ![A goal, round by round](docs/goal-loop.png)
 
@@ -92,6 +94,87 @@ These are the workers in `ProviderId` (`crates/legate-core`). There are no API-k
 | `local`  | HTTP model via the in-tree `liteagent` crate | None (your server) | Auto-detects Ollama (`/api/version`), llama.cpp `llama-server` (`/props` or `/health`), or any server that answers `/v1/models` (OpenAI-compatible `/v1/chat/completions`). Unlimited router headroom; last in every default rule list. |
 
 At least one of Git plus a signed-in cloud CLI, or a local server, is enough to run jobs. GitHub CLI (`gh`) is optional (clone and pull requests).
+
+## Computer use
+
+A job can work on a screen of its own: open a site, fill in a form, click through a sign-up flow, or check a running app. You watch it live in **Screens** and can take over at any time.
+
+| Screen | What it is | Needs |
+| ------ | ---------- | ----- |
+| **Browser** | Legate's own Chrome or Edge, with its own profile (never your everyday one) | Chrome or Edge |
+| **Virtual desktop** | A Linux desktop no one sees; in WSL on Windows | Xvfb, xdotool and ImageMagick (see below) |
+| **My desktop** | Your own Windows desktop: your real mouse and keyboard | Turned on in Settings |
+
+A screen runs **in the background** (the default), so nothing appears in front of you and nothing takes focus, or **visible**, in a real window you can watch.
+
+### Your first job with a browser
+
+1. Open **Settings → Computer use** and check that **Browser** names Chrome or Edge.
+2. Ask the Lead for something that needs a browser, for example:
+
+   > Check that the sign-up form on https://staging.example.com rejects an email without an @.
+
+   The Lead proposes a job with **Computer: Browser, in the background**. Press **Run**.
+3. Open **Screens** on the rail. The job's screen is there, live. Click it to enlarge it.
+4. When the job ends, its answer says what it did and saw on the screen. The screen stays in **Finished** with its last picture until you dismiss it.
+
+Other ways to give a job a screen:
+
+- **On a Lead plan card,** set **Computer** before you press Run.
+- **In New task,** choose a background job and set **Computer**.
+- **From the command line:**
+
+  ```
+  legate job "Open https://example.com and tell me where its link goes" --computer browser
+  ```
+
+  `--computer` takes `browser`, `visible-browser`, `virtual-desktop` or `my-desktop`.
+
+### Watching and taking over
+
+Each screen in **Screens** shows what the agent did last and how many actions it has taken:
+
+- **Take over** gives you the screen. Clicks, scrolling and keys in the picture go to it, and a browser gets an address bar. The agent's next action waits.
+- **Hand back** lets the agent go on.
+- **Show window** restarts a background browser in a window you can see, with its pages reopened. **Back to background** hides it again.
+- **Job** jumps to the job, and **Close** ends the screen (the agent loses it).
+
+When an agent hits something that's yours to do, such as a sign-in, a CAPTCHA, a payment or a decision, it hands you the screen and says why. The screen card turns yellow, the Screens icon shows **!**, and if no Legate window is focused, Legate sends a desktop notification (with **Notifications** on in Settings). Do the step on the screen, then press **Done, hand it back**.
+
+### Signing in to sites once
+
+Agents never type passwords. To let jobs use a site you have an account on:
+
+1. In **Screens** (or **Settings → Computer use**), press **Sign in to sites**. Legate's browser opens in a window.
+2. Sign in to the sites you want, then close the screen.
+3. With **Keep sites signed in** on (the default), later jobs find those sites signed in.
+
+### Setting up the virtual desktop
+
+The virtual desktop is for apps beyond the browser. On Windows it runs in WSL, so you need a WSL distribution such as Ubuntu. Install what it needs once, in a terminal:
+
+```powershell
+wsl -d Ubuntu -- sudo apt-get install -y xvfb xdotool imagemagick openbox xterm
+```
+
+**Settings → Computer use → Virtual desktop** then says **Ready**; until then it lists what's missing. Use the **Virtual desktop** button in Screens to open one yourself, or give a job **Computer: Virtual desktop**. It starts with a terminal. A job needs **full** access to start other programs on it.
+
+### Letting a job use your own desktop
+
+This is off by default. To turn it on, tick **Jobs may use my desktop** in **Settings → Computer use**. While an agent drives your desktop:
+
+- An orange frame shows around the screen. Agents' screenshots leave the frame out.
+- If you move the mouse or type, the agent pauses, and goes on three seconds after you stop. To turn this off, untick **Pause while I use the mouse or keyboard**.
+
+Use a browser or a virtual desktop when you can, so you can keep working while the agent does.
+
+### Good to know
+
+- Each job gets one screen, opened when the job starts and closed when it ends. **Screens at once** (default 4, up to 8) limits how many can be open together.
+- A worker with a screen gets an MCP server called `computer` with three tools: `computer` (screenshots, mouse and keyboard), `browser` (reads the page and acts on its controls, faster and surer than pixels) and `screen` (asks you for help). Claude Code, Codex and the Cursor CLI all support it.
+- If a job fails with "could not open its screen", the reason follows: no Chrome or Edge, the screen limit reached, computer use off, or your desktop not allowed.
+
+[docs/computer-use.md](docs/computer-use.md) has the full reference: every setting, the tools, and the safety rules.
 
 ## Architecture
 
@@ -232,6 +315,7 @@ Top-level fields the app reads and writes:
 | `leadMode` | `manual` | `manual`, `auto`, or `legit` (LEG IT!) |
 | `cursorModels` | `own` | Cursor model picker: `own` or `all` |
 | `largeChats` | `ask` | Sending to a large chat from the Claude app or CLI (100K tokens or more): `ask` first or keep it `readonly` |
+| `computer` | see [Computer use](docs/computer-use.md) | Screens for jobs: `enabled`, `defaultMode` (`background` or `visible`), `browser` (`auto`, `chrome`, `edge`, or a path), `keepSignIns`, `allowDesktop` (`false`), `pauseOnInput`, `wslDistro`, `maxScreens` (`1`–`8`) |
 | `usageCheck` | `true` | Poll live usage |
 | `offPlans` | `[]` | Plan ids that must not be checked or routed |
 | `localUrl` | `http://127.0.0.1:11434` | Local model server |
@@ -250,7 +334,9 @@ legate status                each plan, and what is running here
 legate plans                 same as status
 legate job "<prompt>" [--type planning|debugging|review|refactor|boilerplate]
                             [--worker auto|claude|codex|cursor|grok|local]
-                            [--access read|edit|full] [--json] [--quiet] [--verbose]
+                            [--access read|edit|full]
+                            [--computer browser|visible-browser|virtual-desktop|my-desktop]
+                            [--json] [--quiet] [--verbose]
 legate jobs [--limit N]
 legate search "<text>" [--limit N] [--json]
 legate show <job-id>
@@ -353,7 +439,8 @@ New interactive Codex terminals work. Automatic session restoration after restar
 - Full access runs shell commands in a job’s worktree without asking — only in folders you trust.
 - **Auto** and **LEG IT!** start the lead’s plans without Run. LEG IT! gives editing jobs full access, lets the lead edit the project and run commands, and opens Claude and Cursor terminals with `bypassPermissions` and `--force`, respectively. The first switch to LEG IT! in each window asks for confirmation.
 - On Windows and Linux, Legate starts jobs one at a time when enough memory is available and stops the newest running job if free memory drops critically low. The desktop app and the `legate` command both use this guard.
-- The lead’s MCP bridge listens on loopback only, with a fresh bearer token each start.
+- The lead’s MCP bridge listens on loopback only, with a fresh bearer token each start. So does each job screen’s MCP server, which closes with its screen.
+- Computer use runs Legate’s own browser profile, never yours. Driving your own desktop is off until you allow it, pauses while you use the mouse or keyboard, and shows a frame while it runs. Agents hand sign-ins, CAPTCHAs and payments to you.
 - The Files panel cannot leave the project or worktree folder.
 
 ## Why the name

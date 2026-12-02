@@ -857,6 +857,105 @@ pub async fn send_lead(
         .map_err(err_string)
 }
 
+/// A job that works on a screen.
+#[tauri::command]
+pub async fn submit_computer_job(
+    shell: State<'_, Shell>,
+    r#type: legate_core::JobType,
+    prompt: String,
+    provider: Option<legate_core::ProviderId>,
+    access: Option<legate_core::JobAccess>,
+    computer: legate_core::ComputerUse,
+) -> Result<legate_core::JobRecord, String> {
+    shell
+        .backend()?
+        .submit_computer_job(r#type, prompt, provider, access, computer)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn list_screens(shell: State<'_, Shell>) -> Result<Vec<legate_core::ScreenInfo>, String> {
+    shell.backend()?.list_screens().await.map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn open_screen(
+    shell: State<'_, Shell>,
+    kind: legate_core::ScreenKind,
+    mode: Option<legate_core::ScreenMode>,
+    url: Option<String>,
+) -> Result<legate_core::ScreenInfo, String> {
+    shell
+        .backend()?
+        .open_screen(kind, mode, url)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn close_screen(shell: State<'_, Shell>, id: String) -> Result<(), String> {
+    shell.backend()?.close_screen(id).await.map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn dismiss_screen(shell: State<'_, Shell>, id: String) -> Result<(), String> {
+    shell
+        .backend()?
+        .dismiss_screen(id)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn take_over_screen(shell: State<'_, Shell>, id: String) -> Result<(), String> {
+    shell
+        .backend()?
+        .take_over_screen(id)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn hand_back_screen(shell: State<'_, Shell>, id: String) -> Result<(), String> {
+    shell
+        .backend()?
+        .hand_back_screen(id)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn set_screen_mode(
+    shell: State<'_, Shell>,
+    id: String,
+    mode: legate_core::ScreenMode,
+) -> Result<(), String> {
+    shell
+        .backend()?
+        .set_screen_mode(id, mode)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn screen_input(
+    shell: State<'_, Shell>,
+    id: String,
+    input: legate_core::PersonInput,
+) -> Result<(), String> {
+    shell
+        .backend()?
+        .screen_input(id, input)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn computer_status(shell: State<'_, Shell>) -> Result<serde_json::Value, String> {
+    shell.backend()?.computer_status().await.map_err(err_string)
+}
+
 /// An image attached to a Lead message, as a `data:` URL for the chat.
 #[tauri::command]
 pub async fn read_attachment(shell: State<'_, Shell>, path: String) -> Result<String, String> {

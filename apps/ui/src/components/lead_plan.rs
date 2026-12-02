@@ -67,6 +67,12 @@ pub fn LeadPlan(
                         let remove_label = format!("Remove {title}");
                         let title_label = format!("Title of job {}", index + 1);
                         let worker_label = format!("Worker for {title}");
+                        let computer_label = format!("Computer for {title}");
+                        let computer_value = job.computer.as_ref().map(|computer| computer.short().to_string()).unwrap_or_else(|| "none".into());
+                        let computer_options = crate::logic::screens::COMPUTER_CHOICES
+                            .iter()
+                            .map(|(value, label)| SelectOption::new(*value, *label))
+                            .collect::<Vec<_>>();
                         let access_label_text = format!("Access for {title}");
                         let prompt_label = format!("Prompt for {title}");
                         rsx! {
@@ -140,6 +146,23 @@ pub fn LeadPlan(
                                             jobs.with_mut(|list| {
                                                 if let Some(item) = list.get_mut(index) {
                                                     item.access = access;
+                                                }
+                                            });
+                                        }),
+                                    }
+                                    FieldSelect {
+                                        aria_label: computer_label,
+                                        value: computer_value,
+                                        options: computer_options,
+                                        on_change: Callback::new(move |next: String| {
+                                            let chosen = legate_core::ComputerUse::parse_short(&next).ok().flatten();
+                                            jobs.with_mut(|list| {
+                                                if let Some(item) = list.get_mut(index) {
+                                                    let url = item.computer.as_ref().and_then(|computer| computer.url.clone());
+                                                    item.computer = chosen.map(|mut computer| {
+                                                        computer.url = url;
+                                                        computer
+                                                    });
                                                 }
                                             });
                                         }),

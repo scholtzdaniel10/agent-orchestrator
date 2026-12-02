@@ -191,6 +191,15 @@ async fn submit_job<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliError
         ));
         return Ok(2);
     };
+    let computer = match legate_core::ComputerUse::parse_short(
+        parsed.flags.computer.as_deref().unwrap_or("none"),
+    ) {
+        Ok(computer) => computer,
+        Err(message) => {
+            drive.stderr(&format!("{message}.\n{}\n", usage_for(Some("job"))));
+            return Ok(2);
+        }
+    };
     let Some(prompt) = read_prompt(drive, parsed.args.first().map(String::as_str)).await else {
         drive.stderr(&format!("Missing prompt.\n{}\n", usage_for(Some("job"))));
         return Ok(2);
@@ -207,6 +216,7 @@ async fn submit_job<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliError
             prompt: prompt.trim().to_string(),
             provider: worker,
             access,
+            computer,
         }),
         run_flags(&parsed),
     )

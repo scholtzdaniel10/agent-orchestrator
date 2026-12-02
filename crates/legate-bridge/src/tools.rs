@@ -41,7 +41,7 @@ pub const GET_STATUS_DESCRIPTION: &str = "Return every job on the board, oldest 
 /// Description of [`GET_RESULT`], byte-identical to `tools.ts`.
 pub const GET_RESULT_DESCRIPTION: &str = "Wait until a job is done or failed, or until the wait ends, then return its status and output (last 6000 characters). If it is still queued or running, the current status is returned so the caller can ask again.";
 /// Description of [`PROPOSE_JOBS`].
-pub const PROPOSE_JOBS_DESCRIPTION: &str = "Propose up to 4 jobs. The lead mode determines whether the plan starts immediately or waits for the person to press Run. Each job needs a short title (a few words), a type, an access level (read, edit or full; above the ceiling it is lowered), and a self-contained prompt, because the worker sees nothing else. Leave worker out to let the router choose, or name claude, cursor or grok. Call it once per turn with the whole plan and a one-line summary.";
+pub const PROPOSE_JOBS_DESCRIPTION: &str = "Propose up to 4 jobs. The lead mode determines whether the plan starts immediately or waits for the person to press Run. Each job needs a short title (a few words), a type, an access level (read, edit or full; above the ceiling it is lowered), and a self-contained prompt, because the worker sees nothing else. Leave worker out to let the router choose, or name claude, cursor or grok. A job that must see or use a website or an app gets a computer: browser (Legate's own browser, in the background), visible-browser (the same, in a window the person can watch), virtual-desktop (a Linux desktop in the background) or my-desktop (the person's own screen, only if they allow it); url is where a browser starts. Call it once per turn with the whole plan and a one-line summary.";
 
 /// Description of [`APPROVE`].
 pub const APPROVE_DESCRIPTION: &str =
@@ -60,7 +60,7 @@ pub const GET_RESULT_SCHEMA: &str = r#"{"type":"object","additionalProperties":f
 /// JSON schema for [`APPROVE`]: what Claude Code sends its permission prompt tool.
 pub const APPROVE_SCHEMA: &str = r#"{"type":"object","required":["tool_name"],"properties":{"tool_name":{"type":"string"},"input":{"type":"object"},"tool_use_id":{"type":"string"}}}"#;
 /// JSON schema for [`PROPOSE_JOBS`].
-pub const PROPOSE_JOBS_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["summary","jobs"],"properties":{"summary":{"type":"string","minLength":1,"maxLength":600},"jobs":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["title","type","prompt"],"properties":{"title":{"type":"string","minLength":1,"maxLength":80},"type":{"type":"string","enum":["planning","debugging","review","refactor","boilerplate"]},"access":{"type":"string","enum":["read","edit","full"]},"worker":{"type":"string","enum":["claude","cursor","grok"]},"prompt":{"type":"string","minLength":1,"maxLength":20000}}}}}}"#;
+pub const PROPOSE_JOBS_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["summary","jobs"],"properties":{"summary":{"type":"string","minLength":1,"maxLength":600},"jobs":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["title","type","prompt"],"properties":{"title":{"type":"string","minLength":1,"maxLength":80},"type":{"type":"string","enum":["planning","debugging","review","refactor","boilerplate"]},"access":{"type":"string","enum":["read","edit","full"]},"worker":{"type":"string","enum":["claude","cursor","grok"]},"prompt":{"type":"string","minLength":1,"maxLength":20000},"computer":{"type":"string","enum":["none","browser","visible-browser","virtual-desktop","my-desktop"]},"url":{"type":"string","maxLength":2000}}}}}}"#;
 
 const MAX_PROMPT: usize = 20_000;
 const MAX_OUTPUT: usize = 6_000;
@@ -74,7 +74,9 @@ const MAX_WAIT_SECONDS: f64 = 300.0;
 const ISO_MS: &[FormatItem<'static>] =
     format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z");
 
-const JOB_FIELDS: &[&str] = &["title", "type", "access", "worker", "prompt"];
+const JOB_FIELDS: &[&str] = &[
+    "title", "type", "access", "worker", "prompt", "computer", "url",
+];
 
 /// Which lead tools to publish.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -502,6 +504,23 @@ fn proposed_job(raw: &Value, index: usize) -> Result<ProposedJob, ToolError> {
             .and_then(Value::as_str)
             .and_then(lead_worker),
         prompt: prompt.to_string(),
+        computer: match item.get("computer") {
+            None | Some(Value::Null) => None,
+            Some(value) => {
+                let short = value.as_str().unwrap_or("?");
+                let mut computer = legate_core::ComputerUse::parse_short(short)
+                    .map_err(|err| ToolError::new(format!("{where_at}.computer: {err}")))?;
+                if let Some(computer) = computer.as_mut() {
+                    computer.url = item
+                        .get("url")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|url| !url.is_empty())
+                        .map(str::to_string);
+                }
+                computer
+            }
+        },
     })
 }
 
@@ -613,7 +632,7 @@ fn render(value: &impl Serialize) -> Result<Value, ToolError> {
     Ok(Value::String(text))
 }
 
-/// `Math.round` (half towards +∞), then two decimal places, then JavaScript's
+/// `Math.round` (half towards +âˆž), then two decimal places, then JavaScript's
 /// number text (`1`, not `1.0`).
 fn rounded_number(value: f64) -> Value {
     if !value.is_finite() {
