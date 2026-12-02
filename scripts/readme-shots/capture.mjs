@@ -1187,9 +1187,16 @@ const THEMES = [
   ["graphite", "Graphite"],
   ["dusk", "Dusk"],
   ["orchid", "Orchid"],
+  ["abyss", "Dolphin: Abyss"],
+  ["lagoon", "Dolphin: Lagoon"],
+  ["bottlenose", "Dolphin: Bottlenose"],
+  ["shallows", "Dolphin: Shallows"],
+  ["coral", "Dolphin: Coral"],
+  ["sheet", "Spreadsheet"],
   ["xp", "Windows XP"],
   ["aero", "Frutiger Aero"],
   ["aero-dark", "Dark Aero"],
+  ["win7", "Windows 7"],
   ["crabd", "Crabd"],
 ];
 

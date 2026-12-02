@@ -41,7 +41,7 @@ The window is a workspace. Projects and their worktrees sit on the left, agents 
 
 **Orbit** draws the Lead as a ringed planet on the horizon in dithered dots, and each agent as a moon crossing the sky: working ones bright with a trail, queued ones dim. The other looks:
 
-![Every theme: Ember, Orbit, Paper, Ultramarine, Phosphor, Graphite, Dusk, Orchid, Windows XP, Frutiger Aero, Dark Aero and Crabd](docs/themes.png)
+![Every theme: Ember, Orbit, Paper, Ultramarine, Phosphor, Graphite, Dusk, Orchid, Dolphin in Abyss, Lagoon, Bottlenose, Shallows and Coral, Spreadsheet, Windows XP, Frutiger Aero, Dark Aero, Windows 7 and Crabd](docs/themes.png)
 
 **Dolphin** is a quieter layout in neutral greys, with a lighter sidebar and thin borders, in five palettes: Abyss, Lagoon, Bottlenose, Shallows and Coral.
 
