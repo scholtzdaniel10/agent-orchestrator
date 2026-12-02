@@ -18,6 +18,68 @@ pub const THEMES: &[(&str, &str)] = &[
     ("crabd", "Crabd (experimental)"),
 ];
 
+/// The Look entry that stands for every theme drawing a Windows desktop behind the panels.
+pub const DESKTOP_LOOK: (&str, &str) = ("windows", "Windows backgrounds (experimental)");
+
+/// The themes under "Windows backgrounds", for the Theme row. A new desktop theme goes here
+/// and in [`has_desktop`].
+pub const DESKTOP_THEMES: &[(&str, &str)] = &[
+    ("xp", "Windows XP"),
+    ("aero", "Frutiger Aero"),
+    ("aero-dark", "Dark Aero"),
+];
+
+/// Where the desktop theme last picked is kept, so choosing "Windows backgrounds" again brings
+/// it back.
+pub const DESKTOP_THEME_KEY: &str = "orch.desktopTheme";
+
+/// The Look row's choices: every theme, with the desktop themes folded into one entry where
+/// the first of them would be.
+pub fn looks() -> Vec<(&'static str, &'static str)> {
+    let mut out = Vec::new();
+    for &(id, name) in THEMES {
+        if ThemeId::parse(id).is_some_and(has_desktop) {
+            if !out.contains(&DESKTOP_LOOK) {
+                out.push(DESKTOP_LOOK);
+            }
+        } else {
+            out.push((id, name));
+        }
+    }
+    out
+}
+
+/// What the Look row shows for a theme.
+pub fn look_of(theme: ThemeId) -> &'static str {
+    if has_desktop(theme) {
+        DESKTOP_LOOK.0
+    } else {
+        theme.as_str()
+    }
+}
+
+/// The theme a Look choice turns on. "Windows backgrounds" brings back `last_desktop`.
+pub fn theme_for_look(value: &str, last_desktop: ThemeId) -> Option<ThemeId> {
+    if value == DESKTOP_LOOK.0 {
+        return Some(if has_desktop(last_desktop) {
+            last_desktop
+        } else {
+            ThemeId::Xp
+        });
+    }
+    ThemeId::parse(value).filter(|theme| !has_desktop(*theme))
+}
+
+/// The desktop theme last picked, or Windows XP.
+pub fn load_desktop_theme(storage: &dyn ThemeStorage) -> ThemeId {
+    match storage.get_item(DESKTOP_THEME_KEY) {
+        Ok(Some(raw)) => ThemeId::parse(&raw)
+            .filter(|theme| has_desktop(*theme))
+            .unwrap_or(ThemeId::Xp),
+        _ => ThemeId::Xp,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeId {
     System,
@@ -112,6 +174,9 @@ pub fn apply_theme(
         root.set_attribute("data-theme", id.as_str());
     }
     let _ = storage.set_item(THEME_KEY, id.as_str());
+    if has_desktop(id) {
+        let _ = storage.set_item(DESKTOP_THEME_KEY, id.as_str());
+    }
     target.dispatch("themechange");
 }
 
@@ -335,6 +400,60 @@ mod tests {
             Some("spaced")
         );
         assert_eq!(load_window_spacing(&storage), WindowSpacing::Spaced);
+    }
+
+    #[test]
+    fn the_desktop_themes_sit_under_one_look() {
+        let looks = super::looks();
+        assert!(looks.contains(&super::DESKTOP_LOOK));
+        for (id, _) in super::DESKTOP_THEMES {
+            assert!(
+                !looks.iter().any(|(look, _)| look == id),
+                "{id} is folded in"
+            );
+            assert!(has_desktop(ThemeId::parse(id).unwrap()));
+        }
+        assert_eq!(
+            looks.len(),
+            super::THEMES.len() - super::DESKTOP_THEMES.len() + 1
+        );
+        assert!(
+            looks.iter().position(|look| *look == super::DESKTOP_LOOK)
+                < looks.iter().position(|(id, _)| *id == "crabd")
+        );
+
+        assert_eq!(super::look_of(ThemeId::AeroDark), "windows");
+        assert_eq!(super::look_of(ThemeId::Dusk), "dusk");
+        assert_eq!(
+            super::theme_for_look("windows", ThemeId::Aero),
+            Some(ThemeId::Aero)
+        );
+        assert_eq!(
+            super::theme_for_look("windows", ThemeId::Dusk),
+            Some(ThemeId::Xp)
+        );
+        assert_eq!(
+            super::theme_for_look("paper", ThemeId::Aero),
+            Some(ThemeId::Paper)
+        );
+        assert_eq!(super::theme_for_look("aero", ThemeId::Xp), None);
+
+        let mut storage = Memory {
+            data: BTreeMap::new(),
+            fail: false,
+        };
+        assert_eq!(super::load_desktop_theme(&storage), ThemeId::Xp);
+        let mut root = Attrs {
+            data: BTreeMap::new(),
+        };
+        let mut target = Counter(0);
+        apply_theme(ThemeId::AeroDark, &mut storage, &mut root, &mut target);
+        apply_theme(ThemeId::Paper, &mut storage, &mut root, &mut target);
+        assert_eq!(
+            super::load_desktop_theme(&storage),
+            ThemeId::AeroDark,
+            "kept through a plain theme"
+        );
     }
 
     #[test]

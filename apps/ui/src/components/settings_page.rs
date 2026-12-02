@@ -12,7 +12,9 @@ use crate::components::bot_avatar::{FieldSelect, SelectOption};
 use crate::components::star::Star;
 use crate::components::updates_section::UpdatesSection;
 use crate::logic::field_agents::BACKGROUND_KEY;
-use crate::logic::theme::{THEMES, ThemeId, WindowSpacing, has_desktop};
+use crate::logic::theme::{
+    DESKTOP_THEMES, ThemeId, WindowSpacing, has_desktop, look_of, looks, theme_for_look,
+};
 use crate::state::use_store;
 
 const SECTIONS: &[(&str, &str, &str)] = &[
@@ -71,6 +73,8 @@ pub fn SettingsPage(
     /// Spaced or close-together panels, offered only in the themes that draw a desktop.
     windows: WindowSpacing,
     on_windows: Callback<WindowSpacing>,
+    /// The Windows desktop theme last picked, for "Windows backgrounds" in Look.
+    desktop_theme: ThemeId,
     on_remove_project: Callback<String>,
     on_open_setup: Callback,
     on_lead_changed: Callback,
@@ -254,10 +258,25 @@ pub fn SettingsPage(
                                     FieldSelect {
                                         class: "settings-select".to_string(),
                                         aria_label: "Look".to_string(),
-                                        value: theme.as_str().to_string(),
-                                        options: THEMES.iter().map(|(id, name)| SelectOption::new(*id, *name)).collect::<Vec<_>>(),
+                                        value: look_of(theme).to_string(),
+                                        options: looks().into_iter().map(|(id, name)| SelectOption::new(id, name)).collect::<Vec<_>>(),
                                         on_change: Callback::new(move |value: String| {
-                                            if let Some(next) = ThemeId::parse(&value) {
+                                            if let Some(next) = theme_for_look(&value, desktop_theme) {
+                                                on_theme.call(next);
+                                            }
+                                        }),
+                                    }
+                                }
+                            }
+                            if has_desktop(theme) && (id == "general" || needle_hits(&needle, "Theme", "windows xp aero frutiger desktop background")) {
+                                Row { label: "Theme".to_string(), help: "Which Windows desktop sits behind the panels.".to_string(),
+                                    FieldSelect {
+                                        class: "settings-select".to_string(),
+                                        aria_label: "Theme".to_string(),
+                                        value: theme.as_str().to_string(),
+                                        options: DESKTOP_THEMES.iter().map(|(id, name)| SelectOption::new(*id, *name)).collect::<Vec<_>>(),
+                                        on_change: Callback::new(move |value: String| {
+                                            if let Some(next) = ThemeId::parse(&value).filter(|next| has_desktop(*next)) {
                                                 on_theme.call(next);
                                             }
                                         }),
