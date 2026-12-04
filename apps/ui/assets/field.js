@@ -215,6 +215,14 @@
   };
   const ORBIT_ALPHA = 0.9;
   const frames = new WeakMap(); // canvas -> buffers reused between frames
+  // The black hole that opens above the heading while the Lead thinks. Disk particles: radius in
+  // shadow radii, start angle, angular speed, brightness. Shared by every canvas.
+  const DISK = Array.from({ length: 6000 }, (_, i) => {
+    const r = 1.45 + 3.45 * Math.pow(hash(i, 1), 1.7);
+    return { r, th: hash(i, 2) * Math.PI * 2, w: 1.8 * Math.pow(1.45 / r, 1.5), b: 0.42 * Math.pow(1.45 / r, 0.9) * (0.4 + hash(i, 3)) };
+  });
+  const motion = new WeakMap(); // canvas -> how far the hole has opened and the moons have fallen in
+  const ease = (v) => v * v * (3 - 2 * v);
 
   function drawOrbit(cv, t, now) {
     const size = fit(cv);
@@ -236,6 +244,18 @@
     const agents = parseAgents(cv.dataset.agents);
     const leadBusy = agents.some((a) => a.id === 'lead' && a.state === 'working');
     const k = Math.max(1, rows / 135); // moons grow with the canvas; the rim stays thin
+
+    // While the Lead thinks a black hole opens and pulls the moons in; after, they drift back out.
+    const mo = motion.get(cv) || { hole: 0, fall: 0, last: now };
+    motion.set(cv, mo);
+    const dt = Math.min(0.1, Math.max(0, (now - mo.last) / 1000));
+    mo.last = now;
+    const towards = (v, goal, rate) => (still.matches ? goal : v + Math.sign(goal - v) * Math.min(Math.abs(goal - v), rate * dt));
+    mo.fall = towards(mo.fall, leadBusy ? 1 : 0, leadBusy ? 1 / 6 : 1 / 2.5);
+    mo.hole = towards(mo.hole, leadBusy || mo.fall > 0.02 ? 1 : 0, 1 / 1.5);
+    const open = ease(mo.hole), fall = ease(mo.fall);
+    const RS = Math.max(6, Math.min(16, rows * 0.05)), rs = RS * open;
+    const hx = cols / 2, hy = Math.max(rows * 0.14, RS * 2.4 + 2);
 
     for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
       const h = hash(x * 7 + 11, y * 13 + 5);
@@ -260,14 +280,52 @@
       val[i] = h < 0 ? b : Math.max(val[i], b);
     }
 
+    // The hole: the far half of the disk and its image bent over the top, the photon ring and
+    // shadow, then the near half of the disk across the front.
+    if (open > 0.01) {
+      const add = (x, y, b) => { if (x >= 0 && y >= 0 && x < cols && y < rows) val[(y | 0) * cols + (x | 0)] += b * open; };
+      const lit = (p, th, c) => p.b * (1 + 0.55 * -c) * (0.55 + 0.45 * Math.sin(th * 3 + p.r * 4));
+      for (const p of DISK) {
+        const th = p.th + t * p.w, c = Math.cos(th), sn = Math.sin(th);
+        if (sn >= 0) {
+          const rho = rs * (1.12 + (p.r - 1.45) * 0.08);
+          add(hx + rho * c, hy + rho * sn * 0.9, lit(p, th, c) * 0.35);
+          continue;
+        }
+        const x = hx + p.r * rs * c, y = hy + p.r * rs * sn * 0.2;
+        if ((x - hx) ** 2 + (y - hy) ** 2 > (rs * 1.1) ** 2) add(x, y, lit(p, th, c));
+        const rho = rs * (1.22 + (p.r - 1.45) * 0.16);
+        add(hx + rho * c, hy + rho * sn * 0.95, lit(p, th, c) * 1.1);
+      }
+      const ext = Math.ceil(rs * 1.3) + 1;
+      for (let y = Math.max(0, Math.floor(hy - ext)); y < Math.min(rows, hy + ext); y++) {
+        for (let x = Math.max(0, Math.floor(hx - ext)); x < Math.min(cols, hx + ext); x++) {
+          const d = Math.hypot(x - hx, y - hy), i = y * cols + x;
+          if (d < rs) val[i] = 0;
+          else if (d < rs * 1.2) val[i] += 0.9 * open * Math.exp(-((d - rs * 1.07) ** 2) / 0.6);
+        }
+      }
+      for (const p of DISK) {
+        const th = p.th + t * p.w, c = Math.cos(th), sn = Math.sin(th);
+        if (sn >= 0) add(hx + p.r * rs * c, hy + p.r * rs * sn * 0.2, lit(p, th, c));
+      }
+    }
+
     // Agents: moons crossing the sky. Working ones are bright with a trail, queued ones dim,
     // failed ones flicker. They are lit from the sun under the rim.
     const span = Math.asin(Math.min(1, (cols * 0.62) / R)); // half the arc that crosses the view
     const put = (x, y, b, n) => {
       if (x < 0 || y < 0 || x >= cols || y >= rows) return;
       if ((x - cx) ** 2 + (y - cy) ** 2 < R * R) return; // below the horizon
+      if ((x - hx) ** 2 + (y - hy) ** 2 < rs * rs) return; // inside the hole
       const i = (y | 0) * cols + (x | 0);
       if (b > val[i]) { val[i] = b; tint[i] = n; }
+    };
+    // Falling in: spiral toward the hole, shrinking and flattening into its disk.
+    const pull = ([x, y], s) => {
+      if (s <= 0) return [x, y];
+      const dx = x - hx, dy = y - hy, a = s * 5, sc = (1 - s) ** 2;
+      return [hx + (dx * Math.cos(a) - dy * Math.sin(a)) * sc, hy + (dx * Math.sin(a) + dy * Math.cos(a)) * sc * (1 - 0.7 * s)];
     };
     const tones = [null], labels = [];
     for (const a of agents) {
@@ -278,11 +336,14 @@
       const n = tones.length - 1, dist = R + lane[0] * rows, working = a.state === 'working';
       const phase = (((lane[2] + t * lane[1]) % 1) + 1) % 1, phi = (phase * 2 - 1) * span;
       const at = (q) => [cx + dist * Math.sin(q), cy - dist * Math.cos(q)];
-      if (working) {
+      if (working || fall > 0) {
         const step = (40 * k) / dist / 70;
-        for (let j = 1; j < 70; j++) { const [x, y] = at(phi - j * step); put(x, y, 1.05 * (1 - j / 70), n); }
+        for (let j = 1; j < 70; j++) {
+          const [x, y] = pull(at(phi - j * step), Math.max(0, fall - j * 0.004));
+          put(x, y, (working ? 1.05 : 0.6) * (1 - j / 70), n);
+        }
       }
-      const [mx, my] = at(phi), rad = 2.2 * k;
+      const [mx, my] = pull(at(phi), fall), rad = 2.2 * k * (1 - 0.6 * fall);
       let lx = cx - mx, ly = top - my, lz = Math.hypot(lx, ly) * 0.5;
       const ln = Math.hypot(lx, ly, lz); lx /= ln; ly /= ln; lz /= ln;
       const glow = working ? 1.25 : a.state === 'resting' ? 0.55 : 0.5 + 0.5 * hash(Math.floor(t * 8), n);
@@ -295,7 +356,7 @@
           put(x, y, 0.5 * Math.exp(-(Math.sqrt(d2) - rad) / 1.4) * (0.8 + 0.2 * Math.sin(t * 4)), n);
         }
       }
-      if (mx > -rad && mx < cols + rad) labels.push({ a, tone, x: ((mx + rad) * P) / dpr + 8, y: (my * P) / dpr + 4 });
+      if (fall < 0.4 && mx > -rad && mx < cols + rad) labels.push({ a, tone, x: ((mx + rad) * P) / dpr + 8, y: (my * P) / dpr + 4 });
     }
 
     px.fill(0);
