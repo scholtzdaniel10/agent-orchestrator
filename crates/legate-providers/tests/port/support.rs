@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use legate_providers::{AgentEvent, Bin, LEGATE_NOTE, ProcessExit, RunHandle};
+use legate_providers::{AgentEvent, Bin, LEAD_NOTE, LEGATE_NOTE, ProcessExit, RunHandle};
 
 pub struct Temp {
     path: PathBuf,
@@ -96,7 +96,12 @@ pub fn without_note(args: &[String]) -> Vec<String> {
         .iter()
         .position(|arg| arg == "--append-system-prompt")
         .expect("note flag");
-    assert_eq!(args.get(at + 1).map(String::as_str), Some(LEGATE_NOTE));
+    let lead = format!("{LEGATE_NOTE}\n\n{LEAD_NOTE}");
+    let note = args.get(at + 1).map(String::as_str);
+    assert!(
+        note == Some(LEGATE_NOTE) || note == Some(lead.as_str()),
+        "{note:?}"
+    );
     assert_eq!(
         args.iter().rposition(|arg| arg == "--append-system-prompt"),
         Some(at)

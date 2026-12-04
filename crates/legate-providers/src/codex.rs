@@ -181,7 +181,10 @@ impl ProviderAdapter for CodexAdapter {
         process::spawn_cli(process::SpawnSpec {
             bin: self.bin.clone(),
             args: run_args(opts),
-            prompt: crate::note::with_legate_note(&prompt),
+            prompt: format!(
+                "{}\n\n{prompt}",
+                crate::note::legate_note(opts.bridge.is_some())
+            ),
             cwd: cwd.to_path_buf(),
             env: Some(env),
             parse: Arc::new(move |line| parse_line(line, &mut lock(&state))),

@@ -5,9 +5,9 @@ use std::sync::Arc;
 use legate_core::LeadMode;
 use legate_providers::{
     AgentEvent, AgentPlugins, Bin, BridgeInfo, CursorAdapter, FileEdit, GROK_DEFAULT_MODEL,
-    InteractiveOptions, JobAccess, LimitError, ModelSource, ProviderAdapter, ProviderId,
-    RunOptions, StepPhase, StepTool, cursor_env, cursor_version_dirs, node_platform,
-    parse_cursor_models, resolve_cursor_bin, with_legate_note,
+    InteractiveOptions, JobAccess, LEAD_NOTE, LEGATE_NOTE, LimitError, ModelSource,
+    ProviderAdapter, ProviderId, RunOptions, StepPhase, StepTool, cursor_env, cursor_version_dirs,
+    node_platform, parse_cursor_models, resolve_cursor_bin, with_legate_note,
 };
 use serde_json::{Value, json};
 
@@ -576,6 +576,25 @@ async fn edit_writes_a_permission_file_before_spawn_and_removes_it_after_exit() 
     assert!(argv.iter().any(|arg| arg == "--approve-mcps"));
     assert!(argv.iter().all(|arg| arg != "--force"));
     assert_eq!(support::read(&bridge_cli), bridge_body);
+}
+
+#[tokio::test]
+async fn a_cursor_lead_is_told_to_start_agents_only_through_legate() {
+    let dir = support::Temp::new("ao-cursor-lead-note");
+    let fixture = support::path_text(&support::fixture("cursor-plain.ndjson"));
+    let adapter = adapter(&["replay", &fixture]);
+    let lead = RunOptions {
+        bridge: Some(bridge(&["propose_jobs"])),
+        ..RunOptions::default()
+    };
+    let mut running = Running {
+        handle: adapter.run("job-1", PROMPT, dir.path(), &lead),
+    };
+    let (_, exit) = support::collect(&mut running.handle).await;
+    assert_eq!(
+        exit.stderr,
+        format!("{LEGATE_NOTE}\n\n{LEAD_NOTE}\n\n{PROMPT}")
+    );
 }
 
 #[tokio::test]

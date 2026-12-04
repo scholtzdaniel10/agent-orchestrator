@@ -1,6 +1,6 @@
 use super::support;
 use legate_providers::{
-    AgentEvent, BridgeInfo, CodexAdapter, JobAccess, ProviderAdapter, RunOptions,
+    AgentEvent, BridgeInfo, CodexAdapter, JobAccess, LEAD_NOTE, ProviderAdapter, RunOptions,
 };
 
 #[tokio::test]
@@ -57,6 +57,33 @@ async fn a_manual_codex_lead_uses_your_sandbox_and_keeps_bridge_token_off_argv()
     assert!(args.windows(2).any(|a| a == ["resume", "known-thread"]));
     assert!(args.iter().any(|a| a.contains("LEGATE_MCP_TOKEN")));
     assert!(!args.iter().any(|a| a.contains("private-bridge-token")));
+}
+
+#[tokio::test]
+async fn a_codex_lead_is_told_to_start_agents_only_through_legate_and_a_worker_is_not() {
+    let temp = support::Temp::new("codex-lead-note");
+    let path = temp.join("events.ndjson");
+    std::fs::write(
+        &path,
+        "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}\n",
+    )
+    .unwrap();
+    let adapter = CodexAdapter::new(Some(support::fake(&["replay", &support::path_text(&path)])));
+    let lead = RunOptions {
+        bridge: Some(BridgeInfo {
+            url: "http://127.0.0.1:9/mcp".into(),
+            token: "t".into(),
+            tools: vec!["propose_jobs".into()],
+        }),
+        ..RunOptions::default()
+    };
+    let (_, exit) = support::collect(&mut adapter.run("job", "plan", temp.path(), &lead)).await;
+    assert!(exit.stderr.contains(LEAD_NOTE));
+    let (_, exit) =
+        support::collect(&mut adapter.run("job", "plan", temp.path(), &RunOptions::default()))
+            .await;
+    assert!(exit.stderr.contains("plan"));
+    assert!(!exit.stderr.contains(LEAD_NOTE));
 }
 
 #[tokio::test]

@@ -21,7 +21,7 @@ use crate::edit_size::{
 };
 use crate::error::ProviderError;
 use crate::lenient::{self, Message};
-use crate::note::with_legate_note;
+use crate::note::{legate_note, with_legate_note};
 use crate::plugins::{AgentPlugins, plugin_args};
 use crate::process::{self, LineParser, VersionCache};
 use crate::step_state::{PendingStep, StepParseState};
@@ -239,12 +239,13 @@ impl CursorAdapter {
             &plugins.worker
         };
         args.extend(plugin_args(dirs));
+        let note = legate_note(opts.bridge.is_some());
         let prompt = if resume.is_some() {
             prompt.to_string()
         } else if screen.is_some() {
-            with_legate_note(&format!("{prompt}\n\n{}", crate::computer::NOTE))
+            format!("{note}\n\n{prompt}\n\n{}", crate::computer::NOTE)
         } else {
-            with_legate_note(prompt)
+            format!("{note}\n\n{prompt}")
         };
         Ok(process::SpawnSpec {
             bin: self.resolved_bin(),

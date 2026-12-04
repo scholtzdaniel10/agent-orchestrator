@@ -3,7 +3,8 @@ use std::path::Path;
 use legate_core::LeadMode;
 use legate_providers::{
     AgentEvent, BridgeInfo, ClaudeAdapter, InteractiveCommand, InteractiveOptions, JobAccess,
-    LimitError, ProviderAdapter, RunOptions, StepPhase, StepTool, orchestrator_mcp_path,
+    LEAD_NOTE, LEGATE_NOTE, LimitError, ProviderAdapter, RunOptions, StepPhase, StepTool,
+    orchestrator_mcp_path,
 };
 
 use super::support::{self, Running};
@@ -890,6 +891,37 @@ async fn the_lead_loads_your_own_setup_with_the_job_tools_on_top() {
             auto == Some(true)
         );
     }
+}
+
+#[tokio::test]
+async fn a_lead_is_told_to_start_agents_only_through_legate_and_a_worker_is_not() {
+    let root = support::Temp::new("ao-claude-lead-note");
+    let claude = adapter(&["argv"]);
+    let note = |args: Vec<String>| {
+        let at = args
+            .iter()
+            .position(|arg| arg == "--append-system-prompt")
+            .expect("note flag");
+        args[at + 1].clone()
+    };
+    let lead = RunOptions {
+        bridge: Some(bridge(&["propose_jobs"])),
+        ..RunOptions::default()
+    };
+    let mut lead_run = Running {
+        handle: claude.run("job-1", "hello", &root.join("lead"), &lead),
+    };
+    assert_eq!(
+        note(support::cli_args(&mut lead_run.handle).await),
+        format!("{LEGATE_NOTE}\n\n{LEAD_NOTE}")
+    );
+    let mut worker_run = Running {
+        handle: claude.run("job-2", "hello", root.path(), &RunOptions::default()),
+    };
+    assert_eq!(
+        note(support::cli_args(&mut worker_run.handle).await),
+        LEGATE_NOTE
+    );
 }
 
 #[tokio::test]

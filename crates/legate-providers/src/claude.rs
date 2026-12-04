@@ -245,10 +245,11 @@ impl ClaudeAdapter {
             args.push(model.to_string());
         }
         args.push("--append-system-prompt".to_string());
+        let note = crate::note::legate_note(opts.bridge.is_some());
         args.push(if screen.is_some() {
-            format!("{LEGATE_NOTE}\n\n{}", crate::computer::NOTE)
+            format!("{note}\n\n{}", crate::computer::NOTE)
         } else {
-            LEGATE_NOTE.to_string()
+            note
         });
         let plugins = lock(&self.plugins).clone();
         let dirs = if opts.bridge.is_some() {

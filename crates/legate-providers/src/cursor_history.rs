@@ -19,7 +19,7 @@ use legate_core::{LeadMessage, LeadRole, LeadStatus, ProviderId};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
-use crate::note::LEGATE_NOTE;
+use crate::note::{LEAD_NOTE, LEGATE_NOTE};
 
 /// The name the Cursor CLI gives a chat it never titled: every headless (`-p`) run.
 const UNTITLED: &str = "New Agent";
@@ -394,7 +394,10 @@ fn user_prompt(content: Option<&Value>) -> Option<String> {
     let prompt = prompt
         .strip_prefix(LEGATE_NOTE)
         .map(str::trim_start)
-        .unwrap_or(&prompt)
+        .unwrap_or(&prompt);
+    let prompt = prompt
+        .strip_prefix(LEAD_NOTE)
+        .unwrap_or(prompt)
         .trim()
         .to_string();
     (!prompt.is_empty()).then_some(prompt)
