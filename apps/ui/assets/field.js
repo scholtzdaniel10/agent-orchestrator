@@ -91,6 +91,8 @@
 
   // Keep the heading and buttons clear: 0 near the canvas's siblings, 1 from 76px away.
   function fader(cv) {
+    // Behind the see-through terminals the whole scene shows.
+    if (cv.classList.contains('is-backdrop')) return () => 1;
     const box = cv.getBoundingClientRect();
     let clear = null;
     for (const el of cv.parentElement.children) {

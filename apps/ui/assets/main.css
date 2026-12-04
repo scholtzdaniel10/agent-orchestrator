@@ -2293,7 +2293,8 @@ input:not([type='checkbox']):not([type='radio']) {
   padding: 8px;
   overflow: hidden;
   border-radius: var(--radius-lg);
-  background: var(--bg);
+  /* See-through, so the background art behind the terminals shows. */
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
 }
 
 .terminal-pane.is-only,
@@ -2337,9 +2338,9 @@ input:not([type='checkbox']):not([type='radio']) {
   overflow: hidden;
 }
 
-/* xterm paints the strip below the last whole row black; match the theme instead. */
+/* xterm paints the strip below the last whole row black; let the pane show through instead. */
 .terminal-host .xterm .xterm-viewport {
-  background-color: var(--bg);
+  background-color: transparent;
 }
 
 .lead-chat > .output-error {
@@ -4701,7 +4702,7 @@ button.job-step {
   min-height: 0;
   padding: 8px;
   overflow: hidden;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
 }
 
 .pane-empty-actions {
@@ -9313,7 +9314,7 @@ input, textarea {
 }
 
 /* The empty workspace is a sheet: the header row and column, then the grid. */
-:root[data-theme='sheet'] .workspace-empty .ascii-field {
+:root[data-theme='sheet'] .ascii-field {
   display: none;
 }
 

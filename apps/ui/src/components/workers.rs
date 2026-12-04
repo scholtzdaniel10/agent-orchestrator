@@ -318,7 +318,7 @@ pub fn Workers(
                 class: if reviewing_on || agent_view.is_some() { "workers-stage is-hidden" } else { "workers-stage" },
                 if visible.is_empty() {
                     div { class: "workspace-empty",
-                        AsciiField {}
+                        AsciiField { backdrop: false }
                         div { class: "campaign-seal", aria_hidden: "true", "L" }
                         h2 { class: "campaign-title", "Assemble your agents." }
                         p { class: "workspace-empty-copy", "Choose an agent to begin, or open Lead to plan your next task." }
@@ -348,6 +348,7 @@ pub fn Workers(
                         }
                     }
                 } else {
+                    AsciiField { backdrop: true }
                     div { class: "terminal-stage is-{shown.as_str()}",
                         style: "grid-template-columns: {columns}; grid-template-rows: {row_tracks}; min-width: {min_width}px; min-height: {min_height}px;",
                         onresize: move |event| {
@@ -595,8 +596,9 @@ fn agent_avatar(status: JobStatus) -> crate::components::BotState {
 }
 
 /// Contour-map background drawn by `assets/field.js`; reacts to what each agent is doing.
+/// A `backdrop` sits behind the terminals, which are see-through, so it does not fade near them.
 #[component]
-fn AsciiField() -> Element {
+fn AsciiField(backdrop: bool) -> Element {
     let store = use_store();
     let lead_busy = store
         .messages
@@ -605,6 +607,10 @@ fn AsciiField() -> Element {
         .any(|message| message.status == LeadStatus::Streaming);
     let agents = field_agents(&store.jobs.read(), lead_busy);
     rsx! {
-        canvas { class: "ascii-field", aria_hidden: "true", "data-agents": "{agents}" }
+        canvas {
+            class: if backdrop { "ascii-field is-backdrop" } else { "ascii-field" },
+            aria_hidden: "true",
+            "data-agents": "{agents}",
+        }
     }
 }
