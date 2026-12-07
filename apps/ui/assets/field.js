@@ -2,6 +2,8 @@
 // `data-agents` on the canvas, e.g. "claude:working codex:error": working agents raise a
 // hill in their colour with rings, resting ones sink, failed ones turn rough and red.
 // In the Orbit theme it draws the Lead as a ringed planet in dithered dots instead, with agents as moons.
+// `data-inbox` is how many things wait on the person: in Orbit the black hole opens with one
+// marker for each, and it sets --hole-x/--hole-y/--hole-r on the parent so a button can sit on it.
 // Off when local storage orch.background is "off". Still when the OS asks for reduced motion.
 'use strict';
 (() => {
@@ -12,7 +14,7 @@
     claude: [0.17, 0.18], codex: [0.84, 0.2], cursor: [0.85, 0.86],
     grok: [0.15, 0.86], lead: [0.5, 0.1], local: [0.5, 0.92],
   };
-  const TOKENS = { text: '--text', bg: '--bg', bad: '--bad', brand: '--brand', lead: '--ray', claude: '--bot-claude', cursor: '--bot-cursor', grok: '--bot-grok' };
+  const TOKENS = { text: '--text', bg: '--bg', bad: '--bad', brand: '--brand', signal: '--signal', lead: '--ray', claude: '--bot-claude', cursor: '--bot-cursor', grok: '--bot-grok' };
   const LABELS = { working: 'working', resting: 'queued', error: 'failed' };
   const N = 8, R = 150, PX = 12, FRAME_MS = 50;
   const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -96,7 +98,7 @@
     const box = cv.getBoundingClientRect();
     let clear = null;
     for (const el of cv.parentElement.children) {
-      if (el === cv) continue;
+      if (el === cv || el.classList.contains('field-hit')) continue;
       const b = el.getBoundingClientRect();
       if (!b.width && !b.height) continue;
       const r = { left: b.left - box.left, top: b.top - box.top, right: b.right - box.left, bottom: b.bottom - box.top };
@@ -245,19 +247,31 @@
 
     const agents = parseAgents(cv.dataset.agents);
     const leadBusy = agents.some((a) => a.id === 'lead' && a.state === 'working');
+    const waiting = Math.min(9, parseInt(cv.dataset.inbox, 10) || 0);
     const k = Math.max(1, rows / 135); // moons grow with the canvas; the rim stays thin
 
     // While the Lead thinks a black hole opens and pulls the moons in; after, they drift back out.
+    // It also stays open while anything waits on the person.
     const mo = motion.get(cv) || { hole: 0, fall: 0, last: now };
     motion.set(cv, mo);
     const dt = Math.min(0.1, Math.max(0, (now - mo.last) / 1000));
     mo.last = now;
     const towards = (v, goal, rate) => (still.matches ? goal : v + Math.sign(goal - v) * Math.min(Math.abs(goal - v), rate * dt));
     mo.fall = towards(mo.fall, leadBusy ? 1 : 0, leadBusy ? 1 / 6 : 1 / 2.5);
-    mo.hole = towards(mo.hole, leadBusy || mo.fall > 0.02 ? 1 : 0, 1 / 1.5);
+    mo.hole = towards(mo.hole, leadBusy || waiting > 0 || mo.fall > 0.02 ? 1 : 0, 1 / 1.5);
     const open = ease(mo.hole), fall = ease(mo.fall);
     const RS = Math.max(6, Math.min(16, rows * 0.05)), rs = RS * open;
     const hx = cols / 2, hy = Math.max(rows * 0.14, RS * 2.4 + 2);
+    if (!cv.classList.contains('is-backdrop')) {
+      const at = `${((hx * P) / dpr).toFixed(1)} ${((hy * P) / dpr).toFixed(1)} ${((RS * 1.9 * P) / dpr).toFixed(1)}`;
+      if (cv.dataset.hole !== at) {
+        cv.dataset.hole = at;
+        const [x, y, r] = at.split(' ');
+        cv.parentElement.style.setProperty('--hole-x', `${x}px`);
+        cv.parentElement.style.setProperty('--hole-y', `${y}px`);
+        cv.parentElement.style.setProperty('--hole-r', `${r}px`);
+      }
+    }
 
     for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
       const h = hash(x * 7 + 11, y * 13 + 5);
@@ -361,6 +375,21 @@
       if (fall < 0.4 && mx > -rad && mx < cols + rad) labels.push({ a, tone, x: ((mx + rad) * P) / dpr + 8, y: (my * P) / dpr + 4 });
     }
 
+    // What waits on the person: small bright bodies circling just outside the ring, tilted like
+    // the disk, slowly turning as if drawn in.
+    if (waiting > 0 && open > 0.01) {
+      tones.push(C.signal);
+      const n = tones.length - 1, ring = rs * 1.75, rad = 1.8 * k;
+      for (let j = 0; j < waiting; j++) {
+        const a = (j / waiting) * Math.PI * 2 + t * 0.35;
+        const mx = hx + ring * Math.cos(a), my = hy + ring * Math.sin(a) * 0.4;
+        for (let y = Math.floor(my - rad - 2); y <= my + rad + 2; y++) for (let x = Math.floor(mx - rad - 2); x <= mx + rad + 2; x++) {
+          const d = Math.hypot(x - mx, y - my);
+          put(x, y, d < rad ? 1.3 : 0.45 * Math.exp(-(d - rad) / 1.2) * (0.8 + 0.2 * Math.sin(t * 3 + j)), n);
+        }
+      }
+    }
+
     px.fill(0);
     const lo = mix(C.bg, C.brand, 0.75), hi = C.lead;
     for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
@@ -394,6 +423,15 @@
       g.fillStyle = rgba(l.tone, 0.75 * fade(l.x, l.y));
       g.fillText(text, Math.max(6, Math.min(l.x, size.W - g.measureText(text).width - 6)), l.y);
     }
+    if (waiting > 0 && open > 0.5) {
+      const count = parseInt(cv.dataset.inbox, 10);
+      const text = `${count} ${count === 1 ? 'needs' : 'need'} you`;
+      const lx = (hx * P) / dpr, ly = ((hy + RS * 1.25) * P) / dpr + 14;
+      g.textAlign = 'center';
+      g.fillStyle = rgba(C.signal, 0.85 * open * fade(lx, ly));
+      g.fillText(text, lx, ly);
+      g.textAlign = 'start';
+    }
   }
 
   // Reduced motion: redraw only when something it shows changes.
@@ -409,7 +447,7 @@
         continue;
       }
       if (still.matches) {
-        const key = `${cv.clientWidth}x${cv.clientHeight} ${cv.dataset.agents} ${document.documentElement.dataset.theme}`;
+        const key = `${cv.clientWidth}x${cv.clientHeight} ${cv.dataset.agents} ${cv.dataset.inbox} ${document.documentElement.dataset.theme}`;
         if (key === cv.dataset.drawn) continue;
         cv.dataset.drawn = key;
       }

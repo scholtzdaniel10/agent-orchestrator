@@ -6,9 +6,10 @@ use legate_core::{ChangeSet, JobRecord, JobStatus, LeadStatus, ProviderId, Termi
 use crate::api;
 use crate::app::ResizeHandle;
 use crate::components::agent_pane::AgentPane;
+use crate::components::files_panel::FilePreview;
 use crate::components::review_pane::ReviewPane;
 use crate::components::terminal_pane::{PanePlacement, TerminalPane};
-use crate::components::terminal_tabs::{AgentTab, AgentTabs, ReviewTab, TerminalTabs};
+use crate::components::terminal_tabs::{AgentTab, AgentTabs, FileTab, ReviewTab, TerminalTabs};
 use crate::logic::agent_tabs::{agent_status_label, agent_tab_label};
 use crate::logic::field_agents::field_agents;
 use crate::logic::layout::{
@@ -20,7 +21,7 @@ use crate::logic::terminal_bus::TerminalBus;
 use crate::logic::worktree_label::{
     NamedChange, terminal_display_title, terminals_in_sidebar_order,
 };
-use crate::state::use_store;
+use crate::state::{confirm_discard_editor, use_store};
 use crate::xterm;
 
 const AGENTS: [ProviderId; 4] = [
@@ -47,6 +48,10 @@ pub fn Workers(
     on_pane_layout: Callback<PaneLayoutId>,
     on_terminal: Callback<TerminalInfo>,
     agent_jobs: Vec<JobRecord>,
+    /// How many things wait on the person; Orbit's black hole shows them.
+    #[props(default)]
+    inbox: usize,
+    #[props(default)] on_inbox: Option<Callback>,
     focus_agent: Option<(String, i64)>,
     on_close_agent: Option<Callback<String>>,
 ) -> Element {
@@ -65,6 +70,9 @@ pub fn Workers(
     let mut seen_place = use_signal(|| None::<i64>);
     let mut reviewing = use_signal(|| None::<String>);
     let mut viewing = use_signal(|| None::<String>);
+    let mut store = use_store();
+    let mut file_on = use_signal(|| false);
+    let mut seen_file = use_signal(|| None::<i64>);
     let mut seen_agent = use_signal(|| None::<i64>);
     let mut stage_size = use_signal(|| (0.0, 0.0));
     let current_selection_key = selected_worktrees
@@ -87,6 +95,8 @@ pub fn Workers(
         seen_selection.set(current_selection_key);
         viewing.set(None);
         reviewing.set(None);
+        file_on.set(false);
+        store.open_file.set(None);
     }
     let pane_project = project.clone();
     use_effect(move || {
@@ -99,7 +109,18 @@ pub fn Workers(
         seen_agent.set(Some(nonce));
         viewing.set(Some(id));
         reviewing.set(None);
+        file_on.set(false);
     }
+    let open_file = store.open_file.read().clone();
+    if let Some(file) = open_file.as_ref()
+        && seen_file() != Some(file.nonce)
+    {
+        seen_file.set(Some(file.nonce));
+        file_on.set(true);
+        viewing.set(None);
+        reviewing.set(None);
+    }
+    let file_view = open_file.clone().filter(|_| file_on());
     if let Some((id, nonce)) = place_terminal.clone()
         && seen_place() != Some(nonce)
     {
@@ -116,6 +137,7 @@ pub fn Workers(
         }
         viewing.set(None);
         reviewing.set(None);
+        file_on.set(false);
         focus_id.set(Some(id));
         focus_tick.set(focus_tick() + 1);
     }
@@ -186,7 +208,8 @@ pub fn Workers(
         && review_change
             .as_ref()
             .is_some_and(|change| reviewing.read().as_ref() == Some(&change.id));
-    let stage_shown = !reviewing_on && agent_view.is_none() && !visible.is_empty();
+    let stage_shown =
+        !reviewing_on && agent_view.is_none() && file_view.is_none() && !visible.is_empty();
     // Fit after the browser has applied the new terminal grid tracks.
     use_effect(use_reactive(
         (&cols, &rows, &stage_shown),
@@ -226,6 +249,7 @@ pub fn Workers(
                 opening: busy,
                 on_select: Callback::new(move |(id, source): (String, String)| {
                     viewing.set(None);
+                    file_on.set(false);
                     let next = assign_tab_to_pane(&slots.read(), focused(), &id);
                     slots.set(next);
                     if source == "click" {
@@ -272,6 +296,7 @@ pub fn Workers(
                         active: reviewing_on,
                         on_toggle: Callback::new(move |_| {
                             viewing.set(None);
+                            file_on.set(false);
                             let current = reviewing.read().clone();
                             reviewing.set(if current.as_deref() == Some(review_id.as_str()) {
                                 None
@@ -295,6 +320,7 @@ pub fn Workers(
                         active: agent_view.as_ref().map(|job| job.id.clone()),
                         on_select: Callback::new(move |id: String| {
                             reviewing.set(None);
+                            file_on.set(false);
                             let current = viewing.read().clone();
                             viewing.set(if current.as_deref() == Some(id.as_str()) { None } else { Some(id) });
                         }),
@@ -308,6 +334,17 @@ pub fn Workers(
                         }),
                     })
                 },
+                file: open_file.as_ref().map(|file| FileTab {
+                    label: file.path.rsplit('/').next().unwrap_or(&file.path).to_string(),
+                    path: file.path.clone(),
+                    active: file_view.is_some(),
+                    on_select: Callback::new(move |_| {
+                        viewing.set(None);
+                        reviewing.set(None);
+                        file_on.set(!file_on());
+                    }),
+                    on_close: Callback::new(move |_| close_file(store, file_on)),
+                }),
             }
             if let Some(text) = error {
                 p { class: "error-text", role: "alert", "{text}" }
@@ -315,10 +352,19 @@ pub fn Workers(
                 p { class: "hint", "Opening terminal…" }
             }
             div {
-                class: if reviewing_on || agent_view.is_some() { "workers-stage is-hidden" } else { "workers-stage" },
+                class: if reviewing_on || agent_view.is_some() || file_view.is_some() { "workers-stage is-hidden" } else { "workers-stage" },
                 if visible.is_empty() {
                     div { class: "workspace-empty",
-                        AsciiField { backdrop: false }
+                        AsciiField { backdrop: false, inbox: inbox }
+                        if let Some(go) = on_inbox.filter(|_| inbox > 0) {
+                            button {
+                                class: "field-hit",
+                                r#type: "button",
+                                aria_label: "{inbox} waiting on you: go to the one waiting longest",
+                                title: "{inbox} waiting on you",
+                                onclick: move |_| go.call(()),
+                            }
+                        }
                         div { class: "campaign-seal", aria_hidden: "true", "L" }
                         h2 { class: "campaign-title", "Assemble your agents." }
                         p { class: "workspace-empty-copy", "Choose an agent to begin, or open Lead to plan your next task." }
@@ -348,7 +394,7 @@ pub fn Workers(
                         }
                     }
                 } else {
-                    AsciiField { backdrop: true }
+                    AsciiField { backdrop: true, inbox: inbox }
                     div { class: "terminal-stage is-{shown.as_str()}",
                         style: "grid-template-columns: {columns}; grid-template-rows: {row_tracks}; min-width: {min_width}px; min-height: {min_height}px;",
                         onresize: move |event| {
@@ -472,6 +518,18 @@ pub fn Workers(
                     on_close: Callback::new(move |_| viewing.set(None)),
                 }
             }
+            if let Some(file) = file_view.clone() {
+                section { class: "file-pane", aria_label: "{file.path}",
+                    for item in [file.clone()] {
+                        FilePreview {
+                            key: "{item.place.clone().unwrap_or_default()}:{item.path}",
+                            r#where: item.place.clone(),
+                            path: item.path.clone(),
+                            on_close: Some(Callback::new(move |_| close_file(store, file_on))),
+                        }
+                    }
+                }
+            }
             if reviewing_on {
                 if let Some(change) = review_change.clone() {
                     ReviewPane {
@@ -482,6 +540,14 @@ pub fn Workers(
                 }
             }
         }
+    }
+}
+
+/// Closes the file shown in the middle, asking first if it has unsaved edits.
+fn close_file(mut store: crate::state::Store, mut file_on: Signal<bool>) {
+    if confirm_discard_editor(store) {
+        store.open_file.set(None);
+        file_on.set(false);
     }
 }
 
@@ -598,7 +664,7 @@ fn agent_avatar(status: JobStatus) -> crate::components::BotState {
 /// Contour-map background drawn by `assets/field.js`; reacts to what each agent is doing.
 /// A `backdrop` sits behind the terminals, which are see-through, so it does not fade near them.
 #[component]
-fn AsciiField(backdrop: bool) -> Element {
+fn AsciiField(backdrop: bool, inbox: usize) -> Element {
     let store = use_store();
     let lead_busy = store
         .messages
@@ -611,6 +677,7 @@ fn AsciiField(backdrop: bool) -> Element {
             class: if backdrop { "ascii-field is-backdrop" } else { "ascii-field" },
             aria_hidden: "true",
             "data-agents": "{agents}",
+            "data-inbox": "{inbox}",
         }
     }
 }

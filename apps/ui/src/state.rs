@@ -63,6 +63,19 @@ pub struct Store {
     pub screens: Signal<Vec<legate_core::ScreenInfo>>,
     /// The screen the Screens panel shows large, if any.
     pub focus_screen: Signal<Option<String>>,
+    /// The file picked in the Files panel, shown in the middle of the window.
+    pub open_file: Signal<Option<OpenFile>>,
+    /// When each thing waiting on the person started waiting, by its inbox key.
+    pub inbox_since: Signal<HashMap<String, i64>>,
+}
+
+/// A file to show in the middle of the window: where it lives (the project, or a worktree),
+/// its path, and a nonce so picking it again brings it back to the front.
+#[derive(Clone, PartialEq, Debug)]
+pub struct OpenFile {
+    pub place: Option<String>,
+    pub path: String,
+    pub nonce: i64,
 }
 
 pub fn provide_store() -> Store {
@@ -110,6 +123,8 @@ pub fn provide_store() -> Store {
         lead_search_target: use_signal(|| None),
         screens: use_signal(Vec::new),
         focus_screen: use_signal(|| None),
+        open_file: use_signal(|| None),
+        inbox_since: use_signal(HashMap::new),
     };
     use_context_provider(|| store)
 }

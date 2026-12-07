@@ -59,6 +59,7 @@ const SHORTCUTS: &[(&str, &str)] = &[
         "Panel tabs (Files … Goals), in the order they are shown",
     ),
     ("Ctrl+Shift+N", "New window"),
+    ("Ctrl+Shift+Space", "Go to what has waited longest on you"),
     ("Ctrl+Enter", "Send a message to the lead"),
 ];
 

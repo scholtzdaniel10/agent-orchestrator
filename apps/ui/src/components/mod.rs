@@ -52,6 +52,7 @@ pub use model_picker::ModelPicker;
 pub use new_task_dialog::NewTaskDialog;
 pub use place_switch::PlaceSwitch;
 pub use project_bar::ProjectBar;
+pub(crate) use project_bar::unread_worktrees;
 pub use review_pane::ReviewPane;
 pub use rich_text::RichText;
 pub use routines::Routines;

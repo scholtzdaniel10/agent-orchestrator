@@ -8,6 +8,7 @@ pub mod field_agents;
 pub mod file_tree;
 pub mod flow_events;
 pub mod history_format;
+pub mod inbox;
 pub mod job_steps;
 pub mod large_chat;
 pub mod layout;

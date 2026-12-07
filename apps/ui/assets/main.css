@@ -5141,6 +5141,30 @@ button.job-step {
   position: relative;
 }
 
+/* Orbit's black hole, while things wait on the person: field.js sets where it is. */
+.field-hit {
+  display: none;
+}
+
+:root[data-theme='orbit'] .workspace-empty > .field-hit {
+  position: absolute;
+  top: calc(var(--hole-y, 14%) - var(--hole-r, 40px));
+  left: calc(var(--hole-x, 50%) - var(--hole-r, 40px));
+  display: block;
+  width: calc(var(--hole-r, 40px) * 2);
+  height: calc(var(--hole-r, 40px) * 2);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+:root[data-theme='orbit'] .workspace-empty > .field-hit:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
 .workspace-empty-copy {
   margin: 0;
   max-width: 28em;
@@ -8129,6 +8153,33 @@ label,
   font-style: italic;
 }
 
+.tab-file .tab-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.file-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+  min-height: 0;
+  margin: 0 8px 8px;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--deep);
+}
+
+.file-pane .files-preview-head {
+  padding: 0;
+}
+
+.file-pane .files-editor-host {
+  font-size: 13px;
+}
+
 .agent-pane {
   display: flex;
   flex: 1;
@@ -11024,6 +11075,14 @@ input, textarea {
 .command-count.is-asking {
   background: var(--signal);
   color: #111;
+}
+
+.command-inbox {
+  gap: 6px;
+}
+
+.command-inbox .command-count {
+  position: static;
 }
 
 .settings-stack {

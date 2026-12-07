@@ -13,6 +13,16 @@ pub struct ReviewTab {
     pub on_toggle: Callback,
 }
 
+/// The file picked in the Files panel, shown in the middle.
+#[derive(Clone, PartialEq)]
+pub struct FileTab {
+    pub label: String,
+    pub path: String,
+    pub active: bool,
+    pub on_select: Callback,
+    pub on_close: Callback,
+}
+
 #[derive(Clone, PartialEq)]
 pub struct AgentTab {
     pub id: String,
@@ -44,6 +54,7 @@ pub fn TerminalTabs(
     on_pane_layout: Callback<String>,
     review: Option<ReviewTab>,
     agents: Option<AgentTabs>,
+    #[props(default)] file: Option<FileTab>,
 ) -> Element {
     let mut seen_project = use_signal(String::new);
     if !project.is_empty() && seen_project() != project {
@@ -62,6 +73,7 @@ pub fn TerminalTabs(
     let tab_ids: Vec<String> = terminals.iter().map(|term| term.id.clone()).collect();
     let review_on = review.as_ref().is_some_and(|item| item.active);
     let agent_on = agents.as_ref().and_then(|item| item.active.clone());
+    let file_on = file.as_ref().is_some_and(|item| item.active);
 
     rsx! {
         div { class: "tab-bar",
@@ -69,7 +81,7 @@ pub fn TerminalTabs(
                 for (index, info) in terminals.iter().cloned().enumerate() {
                     {
                         let heading = terminal_display_title(&info.title, info.change.as_deref(), &named);
-                        let selected = info.id == active && !review_on && agent_on.is_none();
+                        let selected = info.id == active && !review_on && agent_on.is_none() && !file_on;
                         let id = info.id.clone();
                         let close_id = id.clone();
                         let heading_label = heading.clone();
@@ -138,6 +150,24 @@ pub fn TerminalTabs(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                if let Some(file) = file.clone() {
+                    div { class: if file.active { "tab-item tab-file is-selected" } else { "tab-item tab-file" }, key: "file-{file.path}",
+                        button {
+                            class: "tab",
+                            role: "tab",
+                            aria_selected: "{file.active}",
+                            title: "{file.path}",
+                            onclick: move |_| file.on_select.call(()),
+                            span { class: "tab-label", "{file.label}" }
+                        }
+                        button {
+                            class: "tab-close",
+                            aria_label: "Close {file.label}",
+                            onclick: move |_| file.on_close.call(()),
+                            "×"
                         }
                     }
                 }

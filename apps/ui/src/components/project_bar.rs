@@ -21,7 +21,7 @@ use crate::logic::sidebar_cards::{
     arrange_cards, card_status, read_options,
 };
 use crate::logic::worktree_label::{self, NamedChange};
-use crate::state::{confirm_discard_editor, use_store};
+use crate::state::{Store, confirm_discard_editor, use_store};
 
 type WorktreeCreate = Callback<(Option<String>, i64, Option<ProviderId>, Option<String>)>;
 
@@ -1326,6 +1326,30 @@ fn LockGlyph() -> Element {
 struct Marks {
     pinned: Vec<String>,
     seen: HashMap<String, i64>,
+}
+
+/// Worktrees with new terminal output since the person last looked (the sidebar's "Needs you"),
+/// with their names.
+pub(crate) fn unread_worktrees(store: Store) -> Vec<(Option<String>, String)> {
+    let Some(project) = store.project.read().clone() else {
+        return Vec::new();
+    };
+    let inputs = card_inputs(
+        &project.branch,
+        &store.changes.read(),
+        &store.jobs.read(),
+        &store.terminals.read(),
+        &store.selected.read(),
+        &read_marks(&project.path),
+    );
+    let activity = store.activity.read();
+    let now = *store.now.read();
+    inputs
+        .into_iter()
+        .map(|input| card_status(input, &activity, now))
+        .filter(|card| card.status == CardStatus::Unread)
+        .map(|card| (card.input.key, card.input.title))
+        .collect()
 }
 
 fn card_inputs(
