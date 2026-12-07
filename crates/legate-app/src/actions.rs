@@ -1297,8 +1297,17 @@ impl World {
         if !is_change_id(&id) {
             return fail("invalid change id");
         }
-        self.change_push.prove(id, None, None);
+        self.change_push.prove(id, None, None, None);
         ready(Ok(()))
+    }
+
+    /// Ask another vendor's plan to review the change. Returns the reviewer.
+    pub fn request_review(&self, id: String) -> Task<ProviderId> {
+        if !is_change_id(&id) {
+            return fail("invalid change id");
+        }
+        let push = self.change_push.clone();
+        Box::pin(async move { push.request_review(&id).await.map_err(AppError::message) })
     }
 
     pub fn list_routines(&self) -> Task<Vec<legate_lead::Routine>> {

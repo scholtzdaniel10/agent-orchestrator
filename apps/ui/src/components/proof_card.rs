@@ -2,10 +2,14 @@
 //! and Review.
 
 use dioxus::prelude::*;
-use legate_core::{ChangeSet, ChecksState, Proof, ProofCheck, guard_line};
+use legate_core::{
+    ChangeSet, ChecksState, Proof, ProofCheck, ReviewState, SecondOpinionMode, guard_line,
+};
 
 use crate::api;
 use crate::components::history_panel::copy_text;
+use crate::components::rich_text::RichText;
+use crate::state::use_store;
 
 /// Whether merging `change` should ask once first: its tests were deleted, skipped or edited
 /// unasked.
@@ -18,6 +22,8 @@ pub fn guard_flagged(change: &ChangeSet) -> bool {
 
 #[component]
 pub fn ProofCard(change: ChangeSet) -> Element {
+    let store = use_store();
+    let mode = store.prefs.read().second_opinion;
     let notice = use_signal(|| None::<String>);
     let mut copied = use_signal(|| None::<String>);
     let id = change.id.clone();
@@ -48,6 +54,17 @@ pub fn ProofCard(change: ChangeSet) -> Element {
     let markdown = proof.markdown();
     let tests_line = guard_line(&proof.guard);
     let marked = copied.read().as_deref() == Some(id.as_str());
+    let reviewing = proof
+        .review
+        .as_ref()
+        .is_some_and(|review| review.state == ReviewState::Running);
+    let review_id = id.clone();
+    let show_review_button = mode != SecondOpinionMode::Off && !reviewing && !running;
+    let review_label = if proof.review.is_some() {
+        "Ask again"
+    } else {
+        "Second opinion"
+    };
 
     rsx! {
         section { class: "proof-card", aria_label: "Proof",
@@ -69,6 +86,15 @@ pub fn ProofCard(change: ChangeSet) -> Element {
                         copied.set(Some(copy_id.clone()));
                     },
                     if marked { "Copied" } else { "Copy proof" }
+                }
+                if show_review_button {
+                    button {
+                        r#type: "button",
+                        class: "btn btn-quiet btn-compact",
+                        title: "A plan from another vendor reads the change and reports problems. Read-only.",
+                        onclick: move |_| ask_review(review_id.clone(), notice),
+                        "{review_label}"
+                    }
                 }
             }
             dl { class: "proof-rows",
@@ -93,6 +119,10 @@ pub fn ProofCard(change: ChangeSet) -> Element {
                             }
                         }
                     }
+                }
+                if proof.review.is_some() {
+                    dt { "Review" }
+                    dd { ReviewRow { proof: proof.clone() } }
                 }
             }
             if let Some(text) = notice.read().as_ref() {
@@ -153,6 +183,51 @@ fn CheckRow(check: ProofCheck) -> Element {
             }
         }
     }
+}
+
+#[component]
+fn ReviewRow(proof: Proof) -> Element {
+    let Some(review) = proof.review.clone() else {
+        return rsx! {};
+    };
+    let who = review.reviewer.label();
+    let older = if proof.review_outdated() {
+        " (on an earlier version)"
+    } else {
+        ""
+    };
+    match review.state {
+        ReviewState::Running => rsx! {
+            span { class: "proof-quiet", "{who} is reading the change\u{2026}" }
+        },
+        ReviewState::Failed => rsx! {
+            span { class: "proof-flag", "\u{26a0} {who} could not finish a review{older}." }
+            if !review.text.is_empty() {
+                span { class: "proof-quiet", " {review.text}" }
+            }
+        },
+        ReviewState::Done if review.lgtm => rsx! {
+            span { class: "proof-ok", "\u{2713} {who} found nothing to fix{older}" }
+        },
+        ReviewState::Done => rsx! {
+            span { class: "proof-flag", "\u{2717} {who} found problems{older}" }
+            if !review.text.is_empty() {
+                details { class: "proof-output", open: true,
+                    summary { "What {who} said" }
+                    div { class: "proof-review", RichText { text: review.text.clone() } }
+                }
+            }
+        },
+    }
+}
+
+fn ask_review(id: String, mut notice: Signal<Option<String>>) {
+    spawn(async move {
+        match api::request_review(&id).await {
+            Ok(_) => notice.set(None),
+            Err(text) => notice.set(Some(text)),
+        }
+    });
 }
 
 fn run_checks(id: String, mut notice: Signal<Option<String>>) {

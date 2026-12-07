@@ -410,6 +410,7 @@ pub fn default_prefs() -> Prefs {
         lead_mode: legate_core::LeadMode::Manual,
         cursor_models: CursorModels::Own,
         large_chats: legate_core::LargeChats::Ask,
+        second_opinion: legate_core::SecondOpinionMode::Ask,
         usage_check: true,
         off_plans: Vec::new(),
         local_url: DEFAULT_LOCAL_URL.to_string(),

@@ -32,6 +32,17 @@ impl ProviderId {
         }
     }
 
+    /// The name shown to people.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude",
+            Self::Codex => "Codex",
+            Self::Cursor => "Cursor",
+            Self::Grok => "Grok",
+            Self::Local => "Local",
+        }
+    }
+
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "claude" => Some(Self::Claude),
@@ -669,6 +680,18 @@ pub enum LargeChats {
     Readonly,
 }
 
+/// When Legate asks a plan of another vendor to review a finished change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SecondOpinionMode {
+    Off,
+    /// A button on the Proof card, so no allowance is spent by surprise.
+    #[default]
+    Ask,
+    /// After the checks of every editing job.
+    Always,
+}
+
 /// Context size, in tokens, from which a mirrored chat counts as large.
 pub const LARGE_CHAT_TOKENS: u64 = 100_000;
 
@@ -715,6 +738,8 @@ pub struct Prefs {
     pub cursor_models: CursorModels,
     #[serde(default)]
     pub large_chats: LargeChats,
+    #[serde(default)]
+    pub second_opinion: SecondOpinionMode,
     /// Read Claude's usage with a tiny turn every 10 minutes while a window is open.
     pub usage_check: bool,
     #[serde(default)]

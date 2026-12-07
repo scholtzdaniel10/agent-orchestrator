@@ -10411,3 +10411,10 @@ input, textarea {
   color: var(--text);
   white-space: pre-wrap;
 }
+
+.proof-review {
+  max-height: 320px;
+  margin-top: var(--space-4);
+  overflow: auto;
+  color: var(--text);
+}

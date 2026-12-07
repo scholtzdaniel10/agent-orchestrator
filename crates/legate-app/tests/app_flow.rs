@@ -69,6 +69,18 @@ async fn chat(State(state): State<Arc<ChatState>>, body: Bytes) -> Json<Value> {
         state.held_request.notify_one();
         state.gate.notified().await;
     }
+    if text.contains("You are reviewing a change") {
+        let answer = json!({
+            "thought": "review",
+            "tool": "final_answer",
+            "args": {"answer": "Looks right.\nVERDICT: LGTM"}
+        });
+        return Json(json!({
+            "model": "coder-agent",
+            "message": {"role": "assistant", "content": answer.to_string()},
+            "done": true
+        }));
+    }
     let content = if writing {
         r#"{"thought":"write","tool":"write_file","args":{"path":"hello.txt","text":"hello from local\n"}}"#
     } else {
@@ -591,4 +603,79 @@ async fn proof_folder(app: &AppHandle, change_id: &str) -> String {
         .find(|item| item.id == change_id)
         .map(|item| item.path)
         .expect("change listed")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_opinion_comes_from_another_vendor_read_only() {
+    let server = serve(false).await;
+    let fixture = Fixture::new();
+    fixture.write_settings(&server.url);
+    let app = AppHandle::start(fixture.options()).await.expect("start");
+
+    let mut rx = app.subscribe();
+    let submitted = app
+        .submit_job(
+            JobType::Debugging,
+            "Write hello.txt",
+            None,
+            Some(JobAccess::Edit),
+            None,
+        )
+        .await
+        .expect("submit");
+    let finished = wait_done(&mut rx, &submitted.id).await;
+    assert_eq!(finished.status, JobStatus::Done, "{:?}", finished.error);
+    let change_id = finished.change.clone().expect("job change id");
+    let proof = wait_proof(&app, &change_id, |proof| {
+        proof.checks_state != legate_core::ChecksState::Running
+    })
+    .await;
+    assert_eq!(proof.writer, Some(ProviderId::Local));
+
+    // Local wrote it and Local is the only plan signed in: no other vendor to ask.
+    let refused = app.request_review(change_id.clone()).await;
+    assert!(
+        refused
+            .as_ref()
+            .is_err_and(|err| err.to_string().contains("another vendor")),
+        "{refused:?}"
+    );
+
+    // Say Claude wrote it; now Local is another vendor and reviews it.
+    let db = rusqlite::Connection::open(fixture.data.join("orchestrator.sqlite")).unwrap();
+    let mut stored = proof.clone();
+    stored.writer = Some(ProviderId::Claude);
+    db.execute(
+        "UPDATE proofs SET data = ?1 WHERE change_id = ?2",
+        rusqlite::params![serde_json::to_string(&stored).unwrap(), change_id],
+    )
+    .unwrap();
+    drop(db);
+    let reviewer = app.request_review(change_id.clone()).await.expect("review");
+    assert_eq!(reviewer, ProviderId::Local);
+
+    let proof = wait_proof(&app, &change_id, |proof| {
+        proof
+            .review
+            .as_ref()
+            .is_some_and(|review| review.state != legate_core::ReviewState::Running)
+    })
+    .await;
+    let review = proof.review.clone().expect("review");
+    assert_eq!(review.state, legate_core::ReviewState::Done, "{review:?}");
+    assert!(review.lgtm, "{review:?}");
+    assert_eq!(review.text, "Looks right.");
+    assert!(!proof.review_outdated());
+    assert!(proof.markdown().contains("Local found nothing to fix"));
+
+    let jobs = app.list_jobs().await.expect("jobs");
+    let job = jobs
+        .iter()
+        .find(|job| job.id == review.job_id)
+        .expect("review job listed");
+    assert_eq!(job.job_type, JobType::Review);
+    assert_eq!(job.access, Some(JobAccess::Read));
+    assert_eq!(job.change, None, "a review never gets a worktree");
+
+    app.shutdown().await;
 }

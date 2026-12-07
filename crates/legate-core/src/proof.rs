@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::types::ProviderId;
+
 /// The checks Legate runs for a project after an editing job.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,9 +96,52 @@ pub struct Proof {
     pub checks_state: ChecksState,
     pub checks: Vec<ProofCheck>,
     pub guard: TestGuard,
+    /// The plan that wrote the change, so a second opinion can come from another vendor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writer: Option<ProviderId>,
+    /// Hash of the diff this proof read, to tell when a review saw an older version.
+    #[serde(default)]
+    pub diff_hash: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<SecondOpinion>,
+}
+
+/// Where a second opinion stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReviewState {
+    Running,
+    Done,
+    /// The review job failed, or Legate quit before it finished.
+    Failed,
+}
+
+/// A read-only review of the change by a plan from another vendor than the writer's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecondOpinion {
+    pub reviewer: ProviderId,
+    pub job_id: String,
+    pub state: ReviewState,
+    /// The reviewer found nothing to fix.
+    #[serde(default)]
+    pub lgtm: bool,
+    /// The reviewer's report, without its verdict line.
+    #[serde(default)]
+    pub text: String,
+    /// The diff the reviewer saw; differs from the proof's after a later edit.
+    #[serde(default)]
+    pub diff_hash: u64,
 }
 
 impl Proof {
+    /// The review looked at an older version of the change.
+    pub fn review_outdated(&self) -> bool {
+        self.review
+            .as_ref()
+            .is_some_and(|review| review.diff_hash != self.diff_hash)
+    }
+
     pub fn checks_passed(&self) -> bool {
         self.checks_state == ChecksState::Done && self.checks.iter().all(ProofCheck::passed)
     }
@@ -137,6 +182,29 @@ impl Proof {
             }
         }
         out.push_str(&format!("- **Tests:** {}\n", guard_line(&self.guard)));
+        if let Some(review) = &self.review {
+            let who = review.reviewer.label();
+            let line = match review.state {
+                ReviewState::Running => format!("{who} is reviewing"),
+                ReviewState::Failed => format!("{who} could not finish a review"),
+                ReviewState::Done if review.lgtm => format!("✓ {who} found nothing to fix"),
+                ReviewState::Done => format!("✗ {who} found problems"),
+            };
+            let older = if self.review_outdated() {
+                " (on an earlier version)"
+            } else {
+                ""
+            };
+            out.push_str(&format!("- **Second opinion:** {line}{older}\n"));
+            if review.state == ReviewState::Done && !review.lgtm && !review.text.is_empty() {
+                out.push('\n');
+                for line in review.text.lines() {
+                    out.push_str("> ");
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+        }
         out
     }
 }
@@ -627,6 +695,9 @@ rename to src/b_test.go
                 timed_out: false,
             }],
             guard: TestGuard::default(),
+            writer: None,
+            diff_hash: 0,
+            review: None,
         };
         assert!(proof.checks_passed());
         let md = proof.markdown();

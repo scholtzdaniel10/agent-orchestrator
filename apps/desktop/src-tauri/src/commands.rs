@@ -769,6 +769,18 @@ pub async fn set_project_checks(
 }
 
 #[tauri::command]
+pub async fn request_review(
+    shell: State<'_, Shell>,
+    id: String,
+) -> Result<legate_core::ProviderId, String> {
+    shell
+        .backend()?
+        .request_review(id)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
 pub async fn prove_change(shell: State<'_, Shell>, id: String) -> Result<(), String> {
     shell.backend()?.prove_change(id).await.map_err(err_string)
 }

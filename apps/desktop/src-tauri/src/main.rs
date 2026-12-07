@@ -123,6 +123,7 @@ fn main() -> anyhow::Result<()> {
             commands::get_project_checks,
             commands::set_project_checks,
             commands::prove_change,
+            commands::request_review,
             commands::list_routines,
             commands::save_routine,
             commands::remove_routine,

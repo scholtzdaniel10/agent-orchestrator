@@ -539,6 +539,10 @@ impl AppHandle {
             .await
     }
 
+    pub async fn request_review(&self, id: String) -> Result<ProviderId, AppError> {
+        self.invoke(move |world| world.request_review(id)).await
+    }
+
     pub async fn prove_change(&self, id: String) -> Result<(), AppError> {
         self.invoke(move |world| world.prove_change(id)).await
     }

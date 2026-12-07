@@ -370,6 +370,9 @@ pub async fn get_project_checks() -> Result<legate_core::ProjectChecks, String> 
 pub async fn set_project_checks(commands: &[String]) -> Result<(), String> {
     call("set_project_checks", &json!({ "commands": commands })).await
 }
+pub async fn request_review(id: &str) -> Result<legate_core::ProviderId, String> {
+    call("request_review", &json!({ "id": id })).await
+}
 pub async fn prove_change(id: &str) -> Result<(), String> {
     call("prove_change", &json!({ "id": id })).await
 }

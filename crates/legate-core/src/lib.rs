@@ -9,6 +9,7 @@ pub mod images;
 pub mod job;
 pub mod paths;
 pub mod proof;
+pub mod review;
 pub mod rules;
 pub mod search;
 pub mod settings;
@@ -24,8 +25,12 @@ pub use ids::{IdHit, IdItem, resolve_id};
 pub use job::{JobRecord, JobStatus, JobStep, JobStepStatus};
 pub use paths::{EnvVars, Platform, data_dir, legacy_data_dir, resolve_project};
 pub use proof::{
-    ChecksState, ProjectChecks, Proof, ProofCheck, SkipMark, TestGuard, asks_for_tests, guard_line,
-    is_test_path, suggest_checks, test_guard,
+    ChecksState, ProjectChecks, Proof, ProofCheck, ReviewState, SecondOpinion, SkipMark, TestGuard,
+    asks_for_tests, guard_line, is_test_path, suggest_checks, test_guard,
+};
+pub use review::{
+    REVIEW_DIFF_MAX, VERDICT_ISSUES, VERDICT_LGTM, diff_hash, pick_reviewer, read_verdict,
+    review_prompt, same_vendor,
 };
 pub use rules::{DEFAULT_MAX_PARALLEL, DEFAULT_PACE, RulesError, load_rules};
 pub use search::{DEFAULT_SEARCH_LIMIT, SearchHit, SearchKind, SearchQuery, SnippetPart};
@@ -37,7 +42,8 @@ pub use types::{
     LOCAL_NUM_CTX_MIN, LargeChats, LeadApproval, LeadChat, LeadMessage, LeadMessageKind, LeadMode,
     LeadProposal, LeadRole, LeadStatus, MemoryStatus, ModelOption, PROVIDERS, PaceRules,
     PlanAllowance, Prefs, ProjectEntry, ProjectInfo, ProjectWorktree, ProposalStatus, ProposedJob,
-    ProviderId, RouterRules, RunOptions, SetupState, StepPhase, StepTool, TerminalInfo,
-    TerminalProvider, TerminalStatus, UsageShows, UsageWindow, VersionStatus, access_of,
-    is_job_access, is_job_type, is_provider_id, needs_usage_credits, plan_of, version_text,
+    ProviderId, RouterRules, RunOptions, SecondOpinionMode, SetupState, StepPhase, StepTool,
+    TerminalInfo, TerminalProvider, TerminalStatus, UsageShows, UsageWindow, VersionStatus,
+    access_of, is_job_access, is_job_type, is_provider_id, needs_usage_credits, plan_of,
+    version_text,
 };

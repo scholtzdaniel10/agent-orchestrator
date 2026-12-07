@@ -18,7 +18,7 @@ Legate is in a position no single-vendor tool is in:
 **The pitch:** _Agents say done. Legate proves it. Every change comes with tests Legate ran itself, a
 guard on your tests, and a second vendor's review, on the AI plans you already pay for._
 
-This plan builds **Proof** first. Spare allowance and the token toolkit follow as supporting features.
+This plan builds **Proof** first, then the tools that make agents cheaper and measurably better on big codebases.
 
 ---
 
@@ -93,40 +93,65 @@ From `git diff <base>...<worktree>`, Legate lists changes to test files:
 
 ---
 
-## 2. Spare allowance (supporting)
+## 2. The Legate toolkit: scouts instead of whole files
 
-The router already prefers a plan whose allowance is about to reset unused (`at_risk`), but only
-for jobs sent at that moment. A **When spare** queue holds jobs, routines and second opinions that
-run only when a plan turns `at_risk`: one at a time per plan, never on a plan that is fine. Usage
-says "Claude: about 40% will reset unused in 1h 50m. 2 jobs are waiting." Codex reports no quota,
-so it never counts. CLI: `legate job "…" --when-spare`, `legate spare`.
+Some projects have files of 40,000 lines or more. An agent that reads one whole loses most of its
+context to it, and accuracy drops as irrelevant text piles up ("context rot"). Workers get no tools
+from Legate today.
 
-## 3. The Legate toolkit (supporting)
+A per-job MCP server, **legate-tools**, on the Lead's loopback bridge and opening only that job's
+worktree, gives every CLI and `liteagent`:
 
-Workers get no tools from Legate today. A per-job MCP server, **legate-tools**, on the Lead's
-loopback bridge and opening only that job's worktree, gives every CLI and `liteagent`: `outline`,
-`find_symbol`, `references`, `read_symbol` (tree-sitter), `diagnostics`, and `run(script)` (Code
-Mode in QuickJS: 10 s, 64 MB, no network, every inner call shown in Activity). Public tests put
-symbol navigation at 15–66% fewer tokens; Legate claims a number only after its own benchmark on
-this repository.
+- `outline(path)`: the functions, types and their line ranges in a file, without the bodies.
+- `find_symbol(name)` and `references(name)`: where something is defined and used.
+- `read_symbol(path, name)`: one function or type, not the file around it.
+- `diagnostics`, and later `run(script)` (Code Mode in QuickJS: 10 s, 64 MB, no network).
+
+Tested first on the largest file in a real project. Public tests put symbol navigation at 15–66%
+fewer tokens; Legate claims a number only after its own bench (below).
+
+## 3. Bench: which model is best on your code
+
+Replay 10–15 past jobs from the project's history against each plan and model, in fresh worktrees,
+and score them with the project's own checks (Proof 1a). Show pass rate, time and allowance used per
+plan. Run it again when a new model ships. Only possible because Legate drives several vendors on
+plans the person already pays for. It also measures what the toolkit saves.
+
+## 4. Warm start and split-file jobs
+
+- **Warm start:** Legate keeps a short project map (modules, how to build and test, the checks) and
+  every job starts with it. Lessons from Proof feed it ("the last job skipped tests in X").
+- **Big-file guard:** the Proof card flags a change that grows an already big file by 300 lines or
+  more.
+- **Split-file jobs:** the Lead proposes splitting one giant file into modules, one job per piece,
+  with Proof's checks confirming nothing broke before merge.
+
+## 5. Spare allowance
+
+A **When spare** queue holds jobs, routines, second opinions and bench runs that run only when a
+plan turns `at_risk` (about to reset unused). Codex reports no quota, so it never counts. CLI:
+`legate job "…" --when-spare`, `legate spare`.
 
 ---
 
 ## Order and size
 
-| Step | Size | Ships as |
+| Step | Size | State |
 | --- | --- | --- |
-| 1a + 1b. Checks Legate runs, test guard, Proof card | about 2 days | PR |
-| 1c + 1d. Second opinion, copy to PR, CLI, Lead reports | about 1–2 days | PR |
-| 2. Spare allowance | about a day | PR |
-| 3. Toolkit, in three PRs, with its benchmark | about 6 days | PRs |
+| 1a + 1b. Checks Legate runs, test guard, Proof card | about 2 days | built |
+| 1c. Second opinion from another vendor | about 1 day | built |
+| 1d. `legate proof` CLI, Lead reports cite the proof | half a day | next |
+| 2. Toolkit: outline, find_symbol, read_symbol | about 3 days | |
+| 3. Bench | about 2 days | |
+| 4. Warm start, big-file guard, split-file jobs | about 2 days | |
+| 5. Spare allowance | about a day | |
 
 Each step keeps `cargo fmt`, `clippy -D warnings` and the workspace tests green, and adds tests for
 what it changes.
 
 ## Sources
 
-Stack Overflow 2026 survey (via byteiota, aioapex), LinearB 2026 benchmarks, Harvard study on
+Chroma "context rot" benchmark (2025), Stack Overflow 2026 survey (via byteiota, aioapex), LinearB 2026 benchmarks, Harvard study on
 review load (via complexdiscovery), Anthropic Code Review launch (TechCrunch), reward-hacking
 write-ups (Handshake, digitalapplied, btsavvy), Omnigent docs and reviews, Claude Code, Codex app
 and Cursor 3 guides, the token-consumption benchmark and arXiv 2608.13568 on language servers.
