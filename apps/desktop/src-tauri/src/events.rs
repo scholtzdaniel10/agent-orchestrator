@@ -53,6 +53,26 @@ fn forward(app: &tauri::AppHandle, shell: &Shell, event: AppEvent) {
             emit(app, "terminals:update", &UpdatePayload { info, removed });
         }
         AppEvent::Chats { changed } => emit(app, "chats:update", &changed),
+        AppEvent::Screens(screens) => {
+            notify_asks(app, shell, &screens);
+            emit(app, "screens:update", &screens);
+        }
+    }
+}
+
+/// An agent asked the person to do something on its screen: say so, once per ask.
+fn notify_asks(app: &tauri::AppHandle, shell: &Shell, screens: &[legate_core::ScreenInfo]) {
+    for screen in screens {
+        let Some(reason) = &screen.needs_person else {
+            continue;
+        };
+        let key = format!("screen:{}:{}:{reason}", screen.id, screen.actions);
+        if !shell.note_job(&key) || !shell.prefs().notify || any_focused(app) {
+            continue;
+        }
+        let title = format!("An agent needs you: {}", screen.title);
+        let body: String = reason.chars().take(160).collect();
+        let _ = app.notification().builder().title(title).body(body).show();
     }
 }
 

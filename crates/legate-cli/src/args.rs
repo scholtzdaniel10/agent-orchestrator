@@ -15,6 +15,7 @@ pub struct Flags {
     pub project: Option<String>,
     pub check: Option<String>,
     pub rounds: Option<String>,
+    pub computer: Option<String>,
     pub json: bool,
     pub quiet: bool,
     pub verbose: bool,
@@ -39,7 +40,7 @@ pub struct ParseFail {
 }
 
 const VALUE_FLAGS: &[&str] = &[
-    "type", "worker", "access", "limit", "body", "project", "check", "rounds",
+    "type", "worker", "access", "limit", "body", "project", "check", "rounds", "computer",
 ];
 const BOOL_FLAGS: &[&str] = &["json", "quiet", "verbose", "yes", "help", "version"];
 const GLOBAL_FLAGS: &[&str] = &["project", "help", "version"];
@@ -49,7 +50,9 @@ fn allowed(key: &str) -> Option<&'static [&'static str]> {
         "ui" | "status" | "goals" | "show" | "changes" | "diff" | "merge" | "worktree"
         | "worktree create" | "worktree list" | "worktree path" | "routine" | "routine list"
         | "plans" => &[],
-        "job" => &["type", "worker", "access", "json", "quiet", "verbose"],
+        "job" => &[
+            "type", "worker", "access", "computer", "json", "quiet", "verbose",
+        ],
         "jobs" => &["limit"],
         "search" => &["limit", "json"],
         "goal" => &["check", "rounds", "yes"],
@@ -203,6 +206,7 @@ pub fn parse_args(argv: &[String]) -> Result<Parsed, ParseFail> {
         project: None,
         check: None,
         rounds: None,
+        computer: None,
         json: bools.iter().any(|name| name == "json"),
         quiet: bools.iter().any(|name| name == "quiet"),
         verbose: bools.iter().any(|name| name == "verbose"),
@@ -220,6 +224,7 @@ pub fn parse_args(argv: &[String]) -> Result<Parsed, ParseFail> {
             "project" => flags.project = Some(value),
             "check" => flags.check = Some(value),
             "rounds" => flags.rounds = Some(value),
+            "computer" => flags.computer = Some(value),
             _ => {}
         }
     }

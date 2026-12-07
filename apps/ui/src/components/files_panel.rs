@@ -23,7 +23,7 @@ use crate::logic::file_tree::{
     files_count_label, flatten_visible, format_bytes, parent_path, status_mark, status_name,
     window_range,
 };
-use crate::state::{Store, confirm_discard_editor, use_store, use_subscriptions};
+use crate::state::{OpenFile, Store, confirm_discard_editor, use_store, use_subscriptions};
 
 const DIFF_ROW_PX: f64 = 17.4;
 
@@ -206,8 +206,14 @@ fn ensure_split_listeners() {
     on_up.forget();
 }
 
+/// With `inline` (a Files window of its own) the picked file shows under the tree; otherwise
+/// it opens in the middle of the main window.
 #[component]
-pub fn FilesPanel(r#where: Option<String>, label: String) -> Element {
+pub fn FilesPanel(
+    r#where: Option<String>,
+    label: String,
+    #[props(default)] inline: bool,
+) -> Element {
     let store = use_store();
     let panel_id = use_hook(next_dom_id);
     let tree_id = format!("files-tree-{panel_id}");
@@ -223,17 +229,12 @@ pub fn FilesPanel(r#where: Option<String>, label: String) -> Element {
     let mut split = use_signal(|| load_split(&key));
     let mut selected = use_signal(|| load_selected(&key));
     let mut focused = use_signal(|| None::<String>);
-    let mut content = use_signal(|| None::<(String, FileContent)>);
-    let mut diff = use_signal(|| None::<(String, String)>);
-    let mut preview = use_signal(|| Preview::File);
     let opening = use_signal(|| false);
     let mut open_error = use_signal(|| None::<String>);
     let mut scroll_top = use_signal(|| 0.0_f64);
     let mut view_h = use_signal(|| 320.0_f64);
-    let mut content_refresh = use_signal(|| 0_u64);
     let mut seen = use_signal(|| key.clone());
     let opening_flag = use_hook(|| Rc::new(Cell::new(false)));
-    let content_ticket = use_hook(|| Rc::new(Cell::new(0_u64)));
     let subscriptions = use_subscriptions();
 
     let loader = use_hook(|| LoaderHandle {
@@ -252,7 +253,6 @@ pub fn FilesPanel(r#where: Option<String>, label: String) -> Element {
     *loader.inner.place.borrow_mut() = r#where.clone();
 
     if seen.peek().as_str() != key {
-        content_ticket.set(content_ticket.get().wrapping_add(1));
         seen.set(key.clone());
         expanded.set(load_expanded(&key));
         split.set(load_split(&key));
@@ -260,9 +260,6 @@ pub fn FilesPanel(r#where: Option<String>, label: String) -> Element {
         focused.set(None);
         filter.set(String::new());
         changed_only.set(false);
-        preview.set(Preview::File);
-        content.set(None);
-        diff.set(None);
         list.set(None);
         error.set(None);
         loading.set(true);
@@ -296,10 +293,7 @@ pub fn FilesPanel(r#where: Option<String>, label: String) -> Element {
     }
 
     let load_now = loader.clone();
-    let place_loader = loader.clone();
     let refresh_loader = loader.clone();
-    let save_loader = loader.clone();
-    let save_ticket = content_ticket.clone();
     let retry_loader = loader.clone();
     let drop_loader = loader;
     let drop_body = body_id.clone();
@@ -328,58 +322,6 @@ pub fn FilesPanel(r#where: Option<String>, label: String) -> Element {
     use_effect(move || {
         let _ = seen();
         load_now.request(true);
-    });
-
-    let ticket = content_ticket;
-    use_effect(move || {
-        let _ = (seen(), content_refresh());
-        let path = selected.read().clone();
-        let status = {
-            let listed = list.read();
-            path.as_ref().and_then(|wanted| {
-                listed.as_ref().and_then(|item| {
-                    item.entries
-                        .iter()
-                        .find(|row| &row.path == wanted)
-                        .map(|row| row.status)
-                })
-            })
-        };
-        let id = ticket.get().saturating_add(1);
-        ticket.set(id);
-        let Some(path) = path else {
-            return;
-        };
-        let Some(status) = status else {
-            return;
-        };
-        let place = place_loader.inner.place.borrow().clone();
-        let read_ticket = ticket.clone();
-        let read_place = place.clone();
-        let read_path = path.clone();
-        spawn(async move {
-            let value = match api::read_file(read_place.as_deref(), &read_path).await {
-                Ok(value) => value,
-                Err(_) => FileContent::Missing,
-            };
-            if read_ticket.get() == id
-                && (matches!(&value, FileContent::Text { .. })
-                    || store.editor_dirty.peek().as_deref() != Some(read_path.as_str()))
-            {
-                content.set(Some((read_path, value)));
-            }
-        });
-        if status != FileStatus::Clean {
-            let diff_ticket = ticket.clone();
-            spawn(async move {
-                let text = api::file_diff(place.as_deref(), &path)
-                    .await
-                    .unwrap_or_default();
-                if diff_ticket.get() == id {
-                    diff.set(Some((path, text)));
-                }
-            });
-        }
     });
 
     let tree = use_memo(move || {
@@ -471,25 +413,6 @@ pub fn FilesPanel(r#where: Option<String>, label: String) -> Element {
         })
     };
     let editor_is_dirty = chosen_path.is_some() && *store.editor_dirty.read() == chosen_path;
-    let shown_content = content
-        .read()
-        .as_ref()
-        .and_then(|(path, value)| (chosen_path.as_ref() == Some(path)).then(|| value.clone()));
-    let shown_diff = diff.read().as_ref().and_then(|(path, value)| {
-        selected_entry
-            .as_ref()
-            .filter(|row| &row.path == path)
-            .map(|_| value.clone())
-    });
-    let dirty = selected_entry
-        .as_ref()
-        .is_some_and(|row| row.status != FileStatus::Clean);
-    let mode = if dirty && preview() == Preview::Changes {
-        Preview::Changes
-    } else {
-        Preview::File
-    };
-    let bytes = shown_content.as_ref().and_then(content_bytes);
     let show_loading = loading() && list.read().is_none();
     let truncated = list.read().as_ref().is_some_and(|item| item.truncated);
     let filtering = !filter.read().trim().is_empty() || changed_only();
@@ -507,8 +430,7 @@ pub fn FilesPanel(r#where: Option<String>, label: String) -> Element {
     let body_for_split = body_id.clone();
     let rows_key = rows;
     let place_open = r#where.clone();
-    let place_for_open = r#where.clone();
-    let opening_for_open = opening_flag.clone();
+    let place_rows = r#where.clone();
 
     rsx! {
         div { class: "files-panel",
@@ -558,11 +480,14 @@ pub fn FilesPanel(r#where: Option<String>, label: String) -> Element {
             if truncated {
                 p { class: "files-status", "List cut at 20 000 files." }
             }
+            if let Some(message) = open_error.read().as_ref() {
+                p { class: "error-text", role: "alert", "{message}" }
+            }
             div { id: "{body_id}", class: "files-body",
                 div {
                     id: "{tree_id}",
                     class: "files-tree",
-                    style: "flex: {split_value} 1 0;",
+                    style: if inline { format!("flex: {split_value} 1 0;") } else { "flex: 1 1 0;".to_string() },
                     role: "tree",
                     aria_label: "Files",
                     aria_busy: "{loading()}",
@@ -594,6 +519,7 @@ pub fn FilesPanel(r#where: Option<String>, label: String) -> Element {
                             opening_flag.clone(),
                             place_open.clone(),
                             store,
+                            inline,
                         );
                     },
                     div { class: "files-tree-inner", style: "height: {inner_height}px;",
@@ -612,111 +538,208 @@ pub fn FilesPanel(r#where: Option<String>, label: String) -> Element {
                                     expanded: expanded,
                                     selected: selected,
                                     focus_to: focused,
-                                    preview: preview,
-                                    open_error: open_error,
+                                    place: place_rows.clone(),
+                                    inline: inline,
                                 }
                             }
                         }
                     }
                 }
-                div {
-                    class: "files-split",
-                    role: "separator",
-                    aria_orientation: "horizontal",
-                    aria_label: "Resize preview",
-                    onpointerdown: move |event| {
-                        event.prevent_default();
-                        let pointer = event.data().pointer_id();
-                        SPLIT_DRAG.with(|slot| {
-                            *slot.borrow_mut() = Some(SplitSession {
-                                body_id: body_for_split.clone(),
-                                key: key_split.clone(),
-                                split,
+                if inline {
+                    div {
+                        class: "files-split",
+                        role: "separator",
+                        aria_orientation: "horizontal",
+                        aria_label: "Resize preview",
+                        onpointerdown: move |event| {
+                            event.prevent_default();
+                            let pointer = event.data().pointer_id();
+                            SPLIT_DRAG.with(|slot| {
+                                *slot.borrow_mut() = Some(SplitSession {
+                                    body_id: body_for_split.clone(),
+                                    key: key_split.clone(),
+                                    split,
+                                });
                             });
-                        });
-                        ensure_split_listeners();
-                        if let Some(el) = document_element(&format!("files-split-{panel_id}")) {
-                            let _ = el.set_pointer_capture(pointer);
+                            ensure_split_listeners();
+                            if let Some(el) = document_element(&format!("files-split-{panel_id}")) {
+                                let _ = el.set_pointer_capture(pointer);
+                            }
+                        },
+                        id: "files-split-{panel_id}",
+                    }
+                    div {
+                        class: "files-preview",
+                        style: "flex: {1.0 - split_value} 1 0;",
+                        if let Some(path) = chosen_path.clone().filter(|_| selected_entry.is_some() || editor_is_dirty) {
+                            for path in [path] {
+                                FilePreview { key: "{key}:{path}", r#where: r#where.clone(), path: path, on_close: None }
+                            }
+                        } else {
+                            p { class: "files-status", "Select a file." }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One file: its code in the editor, or its changes. Shows the changes first when it has any,
+/// and reloads when files in the project change.
+#[component]
+pub fn FilePreview(r#where: Option<String>, path: String, on_close: Option<Callback>) -> Element {
+    let store = use_store();
+    let mut content = use_signal(|| None::<FileContent>);
+    let mut diff = use_signal(|| None::<String>);
+    let mut picked = use_signal(|| None::<Preview>);
+    let opening = use_signal(|| false);
+    let opening_flag = use_hook(|| Rc::new(Cell::new(false)));
+    let open_error = use_signal(|| None::<String>);
+    let mut refresh = use_signal(|| 0_u64);
+    let ticket = use_hook(|| Rc::new(Cell::new(0_u64)));
+    let pending = use_hook(|| Rc::new(RefCell::new(None::<Timeout>)));
+    let queued = use_hook(|| Rc::new(Cell::new(false)));
+    let subscriptions = use_subscriptions();
+
+    let watch_pending = pending.clone();
+    use_effect(move || {
+        let subscriptions = subscriptions.clone();
+        let pending = watch_pending.clone();
+        let queued = queued.clone();
+        spawn_local(async move {
+            let on_change = move |_| {
+                if queued.replace(true) {
+                    return;
+                }
+                let done = queued.clone();
+                *pending.borrow_mut() = Some(Timeout::new(700, move || {
+                    done.set(false);
+                    refresh += 1;
+                }));
+            };
+            if let Ok(subscription) = api::watch_changes(on_change).await {
+                subscriptions.hold(subscription);
+            }
+        });
+    });
+    use_drop(move || {
+        pending.borrow_mut().take();
+    });
+
+    let load_place = r#where.clone();
+    let load_path = path.clone();
+    use_effect(move || {
+        let _ = refresh();
+        let id = ticket.get().wrapping_add(1);
+        ticket.set(id);
+        let (place, file) = (load_place.clone(), load_path.clone());
+        let (diff_place, diff_file) = (place.clone(), file.clone());
+        let (read_ticket, diff_ticket) = (ticket.clone(), ticket.clone());
+        spawn(async move {
+            let value = api::read_file(place.as_deref(), &file)
+                .await
+                .unwrap_or(FileContent::Missing);
+            let keep = matches!(&value, FileContent::Text { .. })
+                || store.editor_dirty.peek().as_deref() != Some(file.as_str());
+            if read_ticket.get() == id && keep && content.peek().as_ref() != Some(&value) {
+                content.set(Some(value));
+            }
+        });
+        spawn(async move {
+            let text = api::file_diff(diff_place.as_deref(), &diff_file)
+                .await
+                .unwrap_or_default();
+            if diff_ticket.get() == id && diff.peek().as_ref() != Some(&text) {
+                diff.set(Some(text));
+            }
+        });
+    });
+
+    let shown_content = content.read().clone();
+    let shown_diff = diff.read().clone();
+    let dirty = shown_diff.as_ref().is_some_and(|text| !text.is_empty());
+    let mode = if dirty && picked().unwrap_or(Preview::Changes) == Preview::Changes {
+        Preview::Changes
+    } else {
+        Preview::File
+    };
+    let deciding = picked().is_none() && shown_diff.is_none();
+    let bytes = shown_content.as_ref().and_then(content_bytes);
+    let place_for_open = r#where.clone();
+    let path_for_open = path.clone();
+
+    rsx! {
+        div { class: "files-preview-head",
+            if mode == Preview::Changes || on_close.is_some() || !matches!(&shown_content, Some(FileContent::Text { .. })) {
+                span { class: "files-preview-path", title: "{path}", "{path}" }
+            }
+            if let Some(size) = bytes {
+                span { class: "files-preview-size", "{format_bytes(size.max(0) as u64)}" }
+            }
+            div { class: "files-preview-actions",
+                button {
+                    r#type: "button",
+                    class: "btn btn-quiet btn-compact",
+                    aria_pressed: "{mode == Preview::File}",
+                    onclick: move |_| picked.set(Some(Preview::File)),
+                    "File"
+                }
+                if dirty {
+                    button {
+                        r#type: "button",
+                        class: "btn btn-quiet btn-compact",
+                        aria_pressed: "{mode == Preview::Changes}",
+                        onclick: move |_| picked.set(Some(Preview::Changes)),
+                        "Changes"
+                    }
+                }
+                button {
+                    r#type: "button",
+                    class: "btn btn-quiet btn-compact",
+                    disabled: opening(),
+                    title: "Open in your editor",
+                    onclick: move |_| open_current(place_for_open.clone(), Some(path_for_open.clone()), opening, opening_flag.clone(), open_error),
+                    "Open"
+                }
+                if let Some(close) = on_close {
+                    button {
+                        r#type: "button",
+                        class: "btn btn-quiet btn-compact",
+                        aria_label: "Close {path}",
+                        onclick: move |_| close.call(()),
+                        "\u{00d7}"
+                    }
+                }
+            }
+        }
+        if let Some(message) = open_error.read().as_ref() {
+            p { class: "error-text", role: "alert", "{message}" }
+        }
+        div {
+            class: "files-preview-body",
+            if deciding {
+                p { class: "files-status", "Loading\u{2026}" }
+            } else {
+                if mode == Preview::Changes {
+                    DiffBlock { text: shown_diff.clone(), jump_nonce: 0, jump_path: String::new() }
+                }
+                match shown_content {
+                    Some(FileContent::Text { text, .. }) => rsx! {
+                        div { class: "files-editor-preview", hidden: mode == Preview::Changes,
+                            CodeEditor {
+                                r#where: r#where.clone(),
+                                path: path.clone(),
+                                text: text,
+                                on_saved: move |_| refresh += 1,
+                            }
                         }
                     },
-                    id: "files-split-{panel_id}",
-                }
-                div {
-                    class: "files-preview",
-                    style: "flex: {1.0 - split_value} 1 0;",
-                    if let Some(path) = chosen_path.as_ref().filter(|_| selected_entry.is_some() || editor_is_dirty) {
-                        div { class: "files-preview-head",
-                            if mode == Preview::Changes || !matches!(&shown_content, Some(FileContent::Text { .. })) {
-                                span { class: "files-preview-path", title: "{path}", "{path}" }
-                            }
-                            if let Some(size) = bytes {
-                                span { class: "files-preview-size", "{format_bytes(size.max(0) as u64)}" }
-                            }
-                            div { class: "files-preview-actions",
-                                button {
-                                    r#type: "button",
-                                    class: "btn btn-quiet btn-compact",
-                                    aria_pressed: "{mode == Preview::File}",
-                                    onclick: move |_| preview.set(Preview::File),
-                                    "File"
-                                }
-                                if dirty {
-                                    button {
-                                        r#type: "button",
-                                        class: "btn btn-quiet btn-compact",
-                                        aria_pressed: "{mode == Preview::Changes}",
-                                        onclick: move |_| preview.set(Preview::Changes),
-                                        "Changes"
-                                    }
-                                }
-                                button {
-                                    r#type: "button",
-                                    class: "btn btn-quiet btn-compact",
-                                    disabled: opening(),
-                                    onclick: move |_| open_current(place_for_open.clone(), selected, opening, opening_for_open.clone(), open_error),
-                                    "Open"
-                                }
-                            }
-                        }
-                        if let Some(message) = open_error.read().as_ref() {
-                            p { class: "error-text", role: "alert", "{message}" }
-                        }
-                        div {
-                            class: "files-preview-body",
-                            if mode == Preview::Changes {
-                                DiffBlock { text: shown_diff.clone(), jump_nonce: 0, jump_path: String::new() }
-                            }
-                            match shown_content {
-                                Some(FileContent::Text { text, .. }) => rsx! {
-                                    for text in [text] {
-                                        div { key: "{key}:{path}", class: "files-editor-preview", hidden: mode == Preview::Changes,
-                                            CodeEditor {
-                                                r#where: r#where.clone(),
-                                                path: path.clone(),
-                                                text: text,
-                                                on_saved: {
-                                                    let save_ticket = save_ticket.clone();
-                                                    let save_loader = save_loader.clone();
-                                                    move |_| {
-                                                        save_ticket.set(save_ticket.get().wrapping_add(1));
-                                                        content_refresh += 1;
-                                                        save_loader.request(true);
-                                                    }
-                                                },
-                                            }
-                                        }
-                                    }
-                                },
-                                _ if mode == Preview::Changes => rsx! {},
-                                Some(FileContent::Missing) => rsx! { p { class: "files-status", "This file is missing." } },
-                                Some(FileContent::Binary { .. }) => rsx! { p { class: "files-status", "This file is binary." } },
-                                Some(FileContent::TooLarge { .. }) => rsx! { p { class: "files-status", "This file is too large to show." } },
-                                None => rsx! { p { class: "files-status", "Loading\u{2026}" } },
-                            }
-                        }
-                    } else {
-                        p { class: "files-status", "Select a file." }
-                    }
+                    _ if mode == Preview::Changes => rsx! {},
+                    Some(FileContent::Missing) => rsx! { p { class: "files-status", "This file is missing." } },
+                    Some(FileContent::Binary { .. }) => rsx! { p { class: "files-status", "This file is binary." } },
+                    Some(FileContent::TooLarge { .. }) => rsx! { p { class: "files-status", "This file is too large to show." } },
+                    None => rsx! { p { class: "files-status", "Loading\u{2026}" } },
                 }
             }
         }
@@ -734,8 +757,8 @@ fn FileRow(
     expanded: Signal<HashSet<String>>,
     selected: Signal<Option<String>>,
     focus_to: Signal<Option<String>>,
-    preview: Signal<Preview>,
-    open_error: Signal<Option<String>>,
+    place: Option<String>,
+    inline: bool,
 ) -> Element {
     let store = use_store();
     let deleted = row.status == FileStatus::Deleted;
@@ -771,7 +794,7 @@ fn FileRow(
                     focus_to.set(Some(path.clone()));
                     toggle_folder(&folder_key, expanded, &path);
                 } else {
-                    select_file(store, &select_key, selected, focus_to, preview, open_error, path.clone());
+                    select_file(store, &select_key, selected, focus_to, place.clone(), inline, path.clone());
                 }
             },
             if kind == RowKind::Dir {
@@ -990,6 +1013,7 @@ fn on_tree_key(
     opening_flag: Rc<Cell<bool>>,
     place: Option<String>,
     store: Store,
+    inline: bool,
 ) {
     let key_name = event.key();
     let listed = rows.read();
@@ -1015,7 +1039,9 @@ fn on_tree_key(
             return;
         };
         drop(listed);
-        focus_row(store, select_key, selected, focused, open_error, next);
+        focus_row(
+            store, select_key, selected, focused, open_error, next, inline,
+        );
         return;
     }
     if key_name == Key::ArrowRight {
@@ -1028,7 +1054,9 @@ fn on_tree_key(
             } else if let Some(child) = listed.get(index + 1).cloned() {
                 drop(listed);
                 if child.depth > row.depth {
-                    focus_row(store, select_key, selected, focused, open_error, child);
+                    focus_row(
+                        store, select_key, selected, focused, open_error, child, inline,
+                    );
                 }
             }
         }
@@ -1050,15 +1078,25 @@ fn on_tree_key(
             .cloned();
         drop(listed);
         if let Some(target) = target {
-            focus_row(store, select_key, selected, focused, open_error, target);
+            focus_row(
+                store, select_key, selected, focused, open_error, target, inline,
+            );
         }
         return;
     }
     if key_name == Key::Enter {
         event.prevent_default();
         drop(listed);
-        if row.kind == RowKind::File {
-            open_current(place, selected, opening, opening_flag, open_error);
+        if row.kind == RowKind::File && inline {
+            open_current(
+                place,
+                selected.peek().clone(),
+                opening,
+                opening_flag,
+                open_error,
+            );
+        } else if row.kind == RowKind::File {
+            select_file(store, select_key, selected, focused, place, false, row.path);
         } else {
             toggle_folder(folder_key, expanded, &row.path);
         }
@@ -1072,8 +1110,11 @@ fn focus_row(
     mut focused: Signal<Option<String>>,
     mut open_error: Signal<Option<String>>,
     row: VisibleRow,
+    inline: bool,
 ) {
-    if row.kind == RowKind::File
+    // Outside a Files window of its own, moving through the tree does not touch the open file.
+    if inline
+        && row.kind == RowKind::File
         && selected.peek().as_ref() != Some(&row.path)
         && !confirm_discard_editor(store)
     {
@@ -1096,33 +1137,50 @@ fn toggle_folder(key: &str, mut expanded: Signal<HashSet<String>>, path: &str) {
     expanded.set(next);
 }
 
+/// Picks a file. In a Files window of its own (`inline`) it shows under the tree; otherwise it
+/// opens in the middle of the main window, and picking it again brings it back to the front.
 fn select_file(
-    store: Store,
+    mut store: Store,
     key: &str,
     mut selected: Signal<Option<String>>,
     mut focused: Signal<Option<String>>,
-    mut preview: Signal<Preview>,
-    mut open_error: Signal<Option<String>>,
+    place: Option<String>,
+    inline: bool,
     path: String,
 ) {
-    if selected.peek().as_ref() != Some(&path) && !confirm_discard_editor(store) {
+    let shown = if inline {
+        selected.peek().as_ref() == Some(&path)
+    } else {
+        store
+            .open_file
+            .peek()
+            .as_ref()
+            .is_some_and(|file| file.place == place && file.path == path)
+    };
+    if !shown && !confirm_discard_editor(store) {
         return;
     }
     selected.set(Some(path.clone()));
     remember_selected(key, &Some(path.clone()));
-    focused.set(Some(path));
-    preview.set(Preview::File);
-    open_error.set(None);
+    focused.set(Some(path.clone()));
+    if !inline {
+        let nonce = store
+            .open_file
+            .peek()
+            .as_ref()
+            .map_or(1, |file| file.nonce + 1);
+        store.open_file.set(Some(OpenFile { place, path, nonce }));
+    }
 }
 
 fn open_current(
     place: Option<String>,
-    selected: Signal<Option<String>>,
+    path: Option<String>,
     mut opening: Signal<bool>,
     opening_flag: Rc<Cell<bool>>,
     mut open_error: Signal<Option<String>>,
 ) {
-    let Some(path) = selected.peek().clone() else {
+    let Some(path) = path else {
         return;
     };
     if opening_flag.get() {

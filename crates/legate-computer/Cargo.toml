@@ -1,0 +1,31 @@
+[package]
+name = "legate-computer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Computer use: screens agents see and drive (Legate's browser, a virtual desktop, the person's own desktop), served to each run as an MCP server"
+
+[dependencies]
+async-trait = "0.1"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+getrandom = { version = "0.2", features = ["std"] }
+jpeg-encoder = "0.6"
+legate-bridge = { path = "../legate-bridge" }
+legate-core = { path = "../legate-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["net", "process", "rt", "sync", "time", "macros", "io-util"] }
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect"] }
+tracing = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_UI_HiDpi"] }
+
+[dev-dependencies]
+reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }

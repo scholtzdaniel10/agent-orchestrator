@@ -67,6 +67,13 @@ function sourceInventory() {
   const themes = [...themeSource?.matchAll(/\("([^"]+)", "([^"]+)"\)/g) ?? []]
     .map((match) => ({ id: match[1], label: match[2] }));
   assert(themes.length && themes.some((theme) => theme.id === 'system'), 'Missing THEMES');
+  // Grouped themes sit under one Look entry, with a Theme row to pick between them.
+  for (const group of read('apps/ui/src/logic/theme.rs').matchAll(/pub const \w+: ThemeGroup = ThemeGroup \{[\s\S]*?label: "([^"]+)",[\s\S]*?themes: &\[([\s\S]*?)\],/g)) {
+    for (const [, id, name] of group[2].matchAll(/\("([^"]+)", "([^"]+)"\)/g)) {
+      const theme = themes.find((theme) => theme.id === id);
+      if (theme) Object.assign(theme, { look: group[1], name });
+    }
+  }
   const sections = [...components['settings_page.rs'].match(/const SECTIONS:[\s\S]*?= &\[([\s\S]*?)\];/)?.[1]
     .matchAll(/\(\s*"([^"]+)",\s*"([^"]+)",/g) ?? []].map((match) => ({ id: match[1], label: match[2] }));
   const how = [...read('apps/ui/src/logic/new_task.rs').match(/pub const HOW_OPTIONS:[\s\S]*?= \[([\s\S]*?)\];/)?.[1]
@@ -780,7 +787,8 @@ async function pass(prefix, compact) {
   });
   for (const theme of inventory.themes.filter(({ id }) => id !== 'xp')) await step(`${prefix}-theme-${theme.id}`, async () => {
     await settings();
-    await choose('button.select[aria-label="Look"]', theme.label);
+    await choose('button.select[aria-label="Look"]', theme.look ?? theme.label);
+    if (theme.look) await choose('button.select[aria-label="Theme"]', theme.name);
     await waitFor(`document.documentElement.getAttribute('data-theme') === ${JSON.stringify(theme.id === 'system' ? null : theme.id)}`, 'applied theme');
     await click('.settings-head button', 'Close');
     await waitFor(`!${find('.settings-page')}`, 'themed workspace');
@@ -793,14 +801,17 @@ async function pass(prefix, compact) {
       await step(`${prefix}-theme-xp`, async () => {
         assert(xp, 'Windows XP must appear in the theme list');
         await settings();
-        await choose(look, xp.label);
+        await choose(look, xp.look);
+        await choose('button.select[aria-label="Theme"]', xp.name);
         await waitFor("document.documentElement.getAttribute('data-theme') === 'xp'", 'applied Windows XP theme');
         await click('.settings-head button', 'Close');
         await waitFor(`!${find('.settings-page')}`, 'Windows XP workspace');
       });
     } finally {
       await settings();
-      await choose(look, inventory.themes.find(({ id }) => id === (previous ?? 'system')).label);
+      const before = inventory.themes.find(({ id }) => id === (previous ?? 'system'));
+      await choose(look, before.look ?? before.label);
+      if (before.look) await choose('button.select[aria-label="Theme"]', before.name);
       await waitFor(`document.documentElement.getAttribute('data-theme') === ${JSON.stringify(previous)}`, 'restored previous theme');
       await click('.settings-head button', 'Close');
     }

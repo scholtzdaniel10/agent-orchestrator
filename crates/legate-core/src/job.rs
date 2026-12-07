@@ -94,3 +94,27 @@ pub struct JobRecord {
     #[serde(default, flatten)]
     pub extra: BTreeMap<String, Value>,
 }
+
+/// Where a job's computer-use request lives in its record.
+pub const COMPUTER_KEY: &str = "computer";
+
+impl JobRecord {
+    /// The screen the job asked for, if any.
+    pub fn computer(&self) -> Option<crate::ComputerUse> {
+        self.extra
+            .get(COMPUTER_KEY)
+            .cloned()
+            .and_then(|value| serde_json::from_value(value).ok())
+    }
+
+    pub fn set_computer(&mut self, computer: Option<&crate::ComputerUse>) {
+        match computer.and_then(|computer| serde_json::to_value(computer).ok()) {
+            Some(value) => {
+                self.extra.insert(COMPUTER_KEY.to_string(), value);
+            }
+            None => {
+                self.extra.remove(COMPUTER_KEY);
+            }
+        }
+    }
+}

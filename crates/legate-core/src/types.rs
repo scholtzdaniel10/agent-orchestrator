@@ -343,6 +343,9 @@ pub struct RunOptions {
     /// auto permission mode) uses it instead of `access`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto: Option<bool>,
+    /// The run's screen: an MCP server (`computer`) with the computer, browser and screen tools.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub computer: Option<BridgeInfo>,
 }
 
 /// Physical memory, in bytes.
@@ -503,6 +506,9 @@ pub struct ProposedJob {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker: Option<ProviderId>,
     pub prompt: String,
+    /// The job works on a screen: Legate's browser, a virtual desktop, or the person's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computer: Option<crate::ComputerUse>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -756,6 +762,8 @@ pub struct Prefs {
     /// Context length for Ollama (`num_ctx`), clamped to 4096..=262144.
     #[serde(default = "default_local_num_ctx")]
     pub local_num_ctx: i64,
+    #[serde(default)]
+    pub computer: crate::ComputerPrefs,
 }
 
 /// Read-only facts for the Settings page.

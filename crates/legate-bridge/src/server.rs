@@ -40,7 +40,27 @@ const PARSE_ERROR: &str =
     r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}"#;
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
-type Handler = Arc<dyn Fn(Map<String, Value>) -> BoxFuture<Result<Value, ToolError>> + Send + Sync>;
+type Handler =
+    Arc<dyn Fn(Map<String, Value>) -> BoxFuture<Result<ToolReply, ToolError>> + Send + Sync>;
+
+/// What a tool returns: a value (sent as one text block, strings as they are, anything else as
+/// JSON), or MCP content blocks, for tools that return pictures.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ToolReply {
+    Value(Value),
+    Content(Vec<ToolContent>),
+}
+
+/// One MCP content block in a tool result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolContent {
+    Text(String),
+    /// `data` is base64; `mime_type` is for example `image/jpeg`.
+    Image {
+        data: String,
+        mime_type: String,
+    },
+}
 
 enum InputSchema {
     Raw(&'static str),
@@ -73,7 +93,30 @@ impl BridgeTool {
             name.into(),
             description.into(),
             InputSchema::Value(input_schema),
-            Arc::new(move |args| Box::pin(handler(args))),
+            value_handler(handler),
+        )
+    }
+
+    /// A tool that answers with content blocks (text and images).
+    pub fn with_content<F, Fut>(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        input_schema: Value,
+        handler: F,
+    ) -> Self
+    where
+        F: Fn(Map<String, Value>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Vec<ToolContent>, ToolError>> + Send + 'static,
+    {
+        let handler = Arc::new(handler);
+        Self::from_parts(
+            name.into(),
+            description.into(),
+            InputSchema::Value(input_schema),
+            Arc::new(move |args| {
+                let handler = Arc::clone(&handler);
+                Box::pin(async move { handler(args).await.map(ToolReply::Content) })
+            }),
         )
     }
 
@@ -91,7 +134,7 @@ impl BridgeTool {
             name.to_string(),
             description.to_string(),
             InputSchema::Raw(schema),
-            Arc::new(move |args| Box::pin(handler(args))),
+            value_handler(handler),
         )
     }
 
@@ -108,6 +151,18 @@ impl BridgeTool {
             handler,
         }
     }
+}
+
+fn value_handler<F, Fut>(handler: F) -> Handler
+where
+    F: Fn(Map<String, Value>) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<Value, ToolError>> + Send + 'static,
+{
+    let handler = Arc::new(handler);
+    Arc::new(move |args| {
+        let handler = Arc::clone(&handler);
+        Box::pin(async move { handler(args).await.map(ToolReply::Value) })
+    })
 }
 
 struct AppState {
@@ -486,16 +541,24 @@ async fn call_tool(params: Option<&Value>, tools: &[BridgeTool]) -> Result<ToolB
     };
     let outcome = (tool.handler)(args).await;
     let body = match outcome {
-        Ok(value) => ToolBody {
-            content: [Content {
-                kind: "text",
+        Ok(ToolReply::Value(value)) => ToolBody {
+            content: vec![Content::Text {
                 text: text_of(&value),
             }],
             is_error: None,
         },
+        Ok(ToolReply::Content(blocks)) => ToolBody {
+            content: blocks
+                .into_iter()
+                .map(|block| match block {
+                    ToolContent::Text(text) => Content::Text { text },
+                    ToolContent::Image { data, mime_type } => Content::Image { data, mime_type },
+                })
+                .collect(),
+            is_error: None,
+        },
         Err(err) => ToolBody {
-            content: [Content {
-                kind: "text",
+            content: vec![Content::Text {
                 text: err.message().to_string(),
             }],
             is_error: Some(true),
@@ -788,14 +851,20 @@ impl Serialize for SchemaSer<'_> {
 
 #[derive(Serialize)]
 struct ToolBody {
-    content: [Content; 1],
+    content: Vec<Content>,
     #[serde(rename = "isError", skip_serializing_if = "Option::is_none")]
     is_error: Option<bool>,
 }
 
 #[derive(Serialize)]
-struct Content {
-    #[serde(rename = "type")]
-    kind: &'static str,
-    text: String,
+#[serde(tag = "type", rename_all = "lowercase")]
+enum Content {
+    Text {
+        text: String,
+    },
+    Image {
+        data: String,
+        #[serde(rename = "mimeType")]
+        mime_type: String,
+    },
 }

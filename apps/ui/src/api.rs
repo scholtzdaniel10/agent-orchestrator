@@ -425,6 +425,74 @@ pub async fn send_lead(text: &str, images: &[Attached]) -> Result<LeadMessage, S
     call("send_lead", &json!({ "text": text, "images": images })).await
 }
 
+/// A job that works on a screen.
+pub async fn submit_computer_job(
+    job_type: JobType,
+    prompt: &str,
+    provider: Option<ProviderId>,
+    access: Option<JobAccess>,
+    computer: &legate_core::ComputerUse,
+) -> Result<JobRecord, String> {
+    call(
+        "submit_computer_job",
+        &json!({ "type": job_type, "prompt": prompt, "provider": provider, "access": access, "computer": computer }),
+    )
+    .await
+}
+
+pub async fn list_screens() -> Result<Vec<legate_core::ScreenInfo>, String> {
+    call("list_screens", &json!({})).await
+}
+
+/// Open a screen yourself: a browser to sign in to sites, a virtual desktop, or your own.
+pub async fn open_screen(
+    kind: legate_core::ScreenKind,
+    mode: Option<legate_core::ScreenMode>,
+    url: Option<&str>,
+) -> Result<legate_core::ScreenInfo, String> {
+    call(
+        "open_screen",
+        &json!({ "kind": kind, "mode": mode, "url": url }),
+    )
+    .await
+}
+
+pub async fn close_screen(id: &str) -> Result<(), String> {
+    call("close_screen", &json!({ "id": id })).await
+}
+
+pub async fn dismiss_screen(id: &str) -> Result<(), String> {
+    call("dismiss_screen", &json!({ "id": id })).await
+}
+
+pub async fn take_over_screen(id: &str) -> Result<(), String> {
+    call("take_over_screen", &json!({ "id": id })).await
+}
+
+pub async fn hand_back_screen(id: &str) -> Result<(), String> {
+    call("hand_back_screen", &json!({ "id": id })).await
+}
+
+pub async fn set_screen_mode(id: &str, mode: legate_core::ScreenMode) -> Result<(), String> {
+    call("set_screen_mode", &json!({ "id": id, "mode": mode })).await
+}
+
+pub async fn screen_input(id: &str, input: &legate_core::PersonInput) -> Result<(), String> {
+    call("screen_input", &json!({ "id": id, "input": input })).await
+}
+
+/// What computer use can do on this machine: `{ browser, virtual: { ready, missing, install,
+/// note }, desktop }`.
+pub async fn computer_status() -> Result<Value, String> {
+    call("computer_status", &json!({})).await
+}
+
+pub async fn on_screens(
+    on_event: impl FnMut(Vec<legate_core::ScreenInfo>) + 'static,
+) -> Result<(), String> {
+    listen("screens:update", on_event).await
+}
+
 /// An image attached to a Lead message, as a `data:` URL to show.
 pub async fn read_attachment(path: &str) -> Result<String, String> {
     call("read_attachment", &json!({ "path": path })).await

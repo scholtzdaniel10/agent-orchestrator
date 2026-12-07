@@ -1,11 +1,19 @@
 const sessions = new Map()
 let nextToken = 0
 
+// The theme's background with no alpha, so the see-through pane and the art behind it show.
+// Plain transparent black would turn dim text into black blocks on light themes.
+function clearBackground(value) {
+  const ctx = document.createElement('canvas').getContext('2d')
+  ctx.fillStyle = value
+  return /^#[0-9a-f]{6}$/i.test(ctx.fillStyle) ? ctx.fillStyle + '00' : 'rgba(0, 0, 0, 0)'
+}
+
 function theme() {
   const style = getComputedStyle(document.documentElement)
   const pick = (name, fallback) => style.getPropertyValue(name).trim() || fallback
   return {
-    background: pick('--bg', '#1c1917'),
+    background: clearBackground(pick('--bg', '#1c1917')),
     foreground: pick('--text', '#e7e5e4'),
     cursor: pick('--brand', '#e8a87c'),
     selectionBackground: pick('--selected', '#44403c')
@@ -32,6 +40,7 @@ window.legateXterm = {
       fontSize: fontSize || 13,
       scrollback: 5000,
       theme: theme(),
+      allowTransparency: true,
       cursorBlink: true
     })
     const fit = new FitAddon()

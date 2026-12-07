@@ -4,6 +4,7 @@
 //! build on these types.
 
 pub mod api;
+pub mod computer;
 pub mod ids;
 pub mod images;
 pub mod job;
@@ -20,6 +21,10 @@ mod util;
 pub use api::{
     BranchStatus, BuiltInSkill, FileContent, FileEntry, FileList, FileStatus, FoundSkill, GivenTo,
     PlanProblem, PlanStatus, PlanWindow, SkillFolderReport, SkillsState,
+};
+pub use computer::{
+    ComputerPrefs, ComputerUse, MAX_SCREENS_LIMIT, PersonInput, ScreenDriver, ScreenInfo,
+    ScreenKind, ScreenMode, ScreenState,
 };
 pub use ids::{IdHit, IdItem, resolve_id};
 pub use job::{JobRecord, JobStatus, JobStep, JobStepStatus};

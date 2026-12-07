@@ -3,7 +3,8 @@ use std::path::Path;
 use legate_core::LeadMode;
 use legate_providers::{
     AgentEvent, BridgeInfo, ClaudeAdapter, InteractiveCommand, InteractiveOptions, JobAccess,
-    LimitError, ProviderAdapter, RunOptions, StepPhase, StepTool, orchestrator_mcp_path,
+    LEAD_NOTE, LEGATE_NOTE, LimitError, ProviderAdapter, RunOptions, StepPhase, StepTool,
+    orchestrator_mcp_path,
 };
 
 use super::support::{self, Running};
@@ -893,6 +894,37 @@ async fn the_lead_loads_your_own_setup_with_the_job_tools_on_top() {
 }
 
 #[tokio::test]
+async fn a_lead_is_told_to_start_agents_only_through_legate_and_a_worker_is_not() {
+    let root = support::Temp::new("ao-claude-lead-note");
+    let claude = adapter(&["argv"]);
+    let note = |args: Vec<String>| {
+        let at = args
+            .iter()
+            .position(|arg| arg == "--append-system-prompt")
+            .expect("note flag");
+        args[at + 1].clone()
+    };
+    let lead = RunOptions {
+        bridge: Some(bridge(&["propose_jobs"])),
+        ..RunOptions::default()
+    };
+    let mut lead_run = Running {
+        handle: claude.run("job-1", "hello", &root.join("lead"), &lead),
+    };
+    assert_eq!(
+        note(support::cli_args(&mut lead_run.handle).await),
+        format!("{LEGATE_NOTE}\n\n{LEAD_NOTE}")
+    );
+    let mut worker_run = Running {
+        handle: claude.run("job-2", "hello", root.path(), &RunOptions::default()),
+    };
+    assert_eq!(
+        note(support::cli_args(&mut worker_run.handle).await),
+        LEGATE_NOTE
+    );
+}
+
+#[tokio::test]
 async fn a_manual_lead_asks_the_person_through_the_approve_tool() {
     let root = support::Temp::new("ao-claude-approve");
     let run = |auto: Option<bool>, tools: &[&str]| RunOptions {
@@ -922,4 +954,77 @@ async fn a_manual_lead_asks_the_person_through_the_approve_tool() {
     )
     .await;
     assert!(without.iter().all(|arg| arg != "--permission-prompt-tool"));
+}
+
+#[tokio::test]
+async fn a_worker_with_a_screen_gets_only_the_screen_server_and_its_tools() {
+    let root = support::Temp::new("ao-claude-screen");
+    let adapter = adapter(&["argv"]);
+    let screen = BridgeInfo {
+        url: "http://127.0.0.1:7/mcp".to_string(),
+        token: "screen-token".to_string(),
+        tools: vec![
+            "computer".to_string(),
+            "browser".to_string(),
+            "screen".to_string(),
+        ],
+    };
+    let config = support::path_text(&legate_providers::computer::claude_config_path(&screen));
+    let read = screen_args(
+        &adapter,
+        root.path(),
+        &RunOptions {
+            computer: Some(screen.clone()),
+            ..RunOptions::default()
+        },
+    )
+    .await;
+    let at = read
+        .iter()
+        .position(|arg| arg == "--mcp-config")
+        .expect("--mcp-config");
+    assert_eq!(read[at + 1], config);
+    assert!(
+        read.contains(&"--strict-mcp-config".to_string()),
+        "nothing but the screen"
+    );
+    let allowed = read
+        .iter()
+        .position(|arg| arg == "--allowedTools")
+        .expect("--allowedTools");
+    assert_eq!(
+        read[allowed + 1],
+        "mcp__computer__computer,mcp__computer__browser,mcp__computer__screen"
+    );
+    let full = screen_args(
+        &adapter,
+        root.path(),
+        &RunOptions {
+            computer: Some(screen),
+            access: Some(JobAccess::Full),
+            ..RunOptions::default()
+        },
+    )
+    .await;
+    assert!(full.contains(&"--mcp-config".to_string()));
+    let note = read
+        .iter()
+        .position(|arg| arg == "--append-system-prompt")
+        .unwrap();
+    assert!(
+        read[note + 1].ends_with(legate_providers::computer::NOTE),
+        "the worker hears about its screen"
+    );
+    assert!(
+        !full.contains(&"--allowedTools".to_string()),
+        "full access needs no list"
+    );
+}
+
+/// A screen adds to the Legate note, so read the arguments as they are.
+async fn screen_args(adapter: &ClaudeAdapter, cwd: &Path, opts: &RunOptions) -> Vec<String> {
+    let mut running = Running {
+        handle: adapter.run("job-1", "hello", cwd, opts),
+    };
+    support::cli_args(&mut running.handle).await
 }

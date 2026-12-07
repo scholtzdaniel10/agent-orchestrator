@@ -12,11 +12,142 @@ pub const THEMES: &[(&str, &str)] = &[
     ("graphite", "Graphite"),
     ("dusk", "Dusk"),
     ("orchid", "Orchid"),
+    ("abyss", "Abyss"),
+    ("lagoon", "Lagoon"),
+    ("bottlenose", "Bottlenose"),
+    ("shallows", "Shallows"),
+    ("coral", "Coral"),
+    ("sheet", "Spreadsheet"),
     ("xp", "Windows XP (experimental)"),
     ("aero", "Frutiger Aero (experimental)"),
     ("aero-dark", "Dark Aero (experimental)"),
+    ("win7", "Windows 7 (experimental)"),
     ("crabd", "Crabd (experimental)"),
 ];
+
+/// Themes the Look row shows as one entry, with a Theme row to pick between them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThemeGroup {
+    /// The Look row's value for the group.
+    pub look: &'static str,
+    pub label: &'static str,
+    /// The Theme row's help line.
+    pub help: &'static str,
+    /// Its themes, as the Theme row lists them. A new theme of the kind goes here.
+    pub themes: &'static [(&'static str, &'static str)],
+    /// Where the group's last theme is kept, so choosing the group again brings it back.
+    pub key: &'static str,
+    /// The theme the group starts on.
+    pub first: ThemeId,
+}
+
+/// The same layout as System in other colours.
+pub const SYSTEM_THEMES: ThemeGroup = ThemeGroup {
+    look: "system-themes",
+    label: "System themes",
+    help: "System follows the computer.",
+    themes: &[
+        ("system", "System"),
+        ("ember", "Ember"),
+        ("paper", "Paper"),
+        ("ultramarine", "Ultramarine"),
+        ("phosphor", "Phosphor"),
+        ("graphite", "Graphite"),
+        ("dusk", "Dusk"),
+    ],
+    key: "orch.systemTheme",
+    first: ThemeId::System,
+};
+
+/// Dolphin's layout: a lighter sidebar, thin borders and quiet buttons, in five palettes.
+pub const DOLPHIN_THEMES: ThemeGroup = ThemeGroup {
+    look: "dolphin",
+    label: "Dolphin",
+    help: "The same Dolphin layout in other colours.",
+    themes: &[
+        ("abyss", "Abyss"),
+        ("lagoon", "Lagoon"),
+        ("bottlenose", "Bottlenose"),
+        ("shallows", "Shallows"),
+        ("coral", "Coral"),
+    ],
+    key: "orch.dolphinTheme",
+    first: ThemeId::Abyss,
+};
+
+/// A Windows desktop drawn behind the panels.
+pub const DESKTOP_THEMES: ThemeGroup = ThemeGroup {
+    look: "windows",
+    label: "Windows backgrounds (experimental)",
+    help: "Which Windows desktop sits behind the panels.",
+    themes: &[
+        ("xp", "Windows XP"),
+        ("aero", "Frutiger Aero"),
+        ("aero-dark", "Dark Aero"),
+        ("win7", "Windows 7"),
+    ],
+    key: "orch.desktopTheme",
+    first: ThemeId::Xp,
+};
+
+pub const THEME_GROUPS: &[ThemeGroup] = &[SYSTEM_THEMES, DOLPHIN_THEMES, DESKTOP_THEMES];
+
+/// The group a theme belongs to, if any.
+pub fn group_of(theme: ThemeId) -> Option<&'static ThemeGroup> {
+    THEME_GROUPS
+        .iter()
+        .find(|group| group.themes.iter().any(|(id, _)| *id == theme.as_str()))
+}
+
+/// The Look row's choices: every theme, with each group folded into one entry where its first
+/// theme would be.
+pub fn looks() -> Vec<(&'static str, &'static str)> {
+    let mut out = Vec::new();
+    for &(id, name) in THEMES {
+        let entry = match ThemeId::parse(id).and_then(group_of) {
+            Some(group) => (group.look, group.label),
+            None => (id, name),
+        };
+        if !out.contains(&entry) {
+            out.push(entry);
+        }
+    }
+    out
+}
+
+/// What the Look row shows for a theme.
+pub fn look_of(theme: ThemeId) -> &'static str {
+    group_of(theme).map_or(theme.as_str(), |group| group.look)
+}
+
+/// The theme a Look choice turns on. A group brings back its last theme from `remembered`.
+pub fn theme_for_look(value: &str, remembered: &[(&str, ThemeId)]) -> Option<ThemeId> {
+    if let Some(group) = THEME_GROUPS.iter().find(|group| group.look == value) {
+        let last = remembered
+            .iter()
+            .find(|(look, _)| *look == group.look)
+            .map(|(_, theme)| *theme)
+            .filter(|theme| group_of(*theme) == Some(group));
+        return Some(last.unwrap_or(group.first));
+    }
+    ThemeId::parse(value).filter(|theme| group_of(*theme).is_none())
+}
+
+/// Each group's last theme, as `(look, theme)`.
+pub fn remembered_themes(storage: &dyn ThemeStorage) -> Vec<(&'static str, ThemeId)> {
+    THEME_GROUPS
+        .iter()
+        .map(|group| {
+            let last = match storage.get_item(group.key) {
+                Ok(Some(raw)) => {
+                    ThemeId::parse(&raw).filter(|theme| group_of(*theme) == Some(group))
+                }
+                _ => None,
+            };
+            (group.look, last.unwrap_or(group.first))
+        })
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeId {
@@ -29,9 +160,16 @@ pub enum ThemeId {
     Graphite,
     Dusk,
     Orchid,
+    Abyss,
+    Lagoon,
+    Bottlenose,
+    Shallows,
+    Coral,
+    Sheet,
     Xp,
     Aero,
     AeroDark,
+    Win7,
     Crabd,
 }
 
@@ -47,9 +185,16 @@ impl ThemeId {
             Self::Graphite => "graphite",
             Self::Dusk => "dusk",
             Self::Orchid => "orchid",
+            Self::Abyss => "abyss",
+            Self::Lagoon => "lagoon",
+            Self::Bottlenose => "bottlenose",
+            Self::Shallows => "shallows",
+            Self::Coral => "coral",
+            Self::Sheet => "sheet",
             Self::Xp => "xp",
             Self::Aero => "aero",
             Self::AeroDark => "aero-dark",
+            Self::Win7 => "win7",
             Self::Crabd => "crabd",
         }
     }
@@ -65,9 +210,16 @@ impl ThemeId {
             "graphite" => Self::Graphite,
             "dusk" => Self::Dusk,
             "orchid" => Self::Orchid,
+            "abyss" => Self::Abyss,
+            "lagoon" => Self::Lagoon,
+            "bottlenose" => Self::Bottlenose,
+            "shallows" => Self::Shallows,
+            "coral" => Self::Coral,
+            "sheet" => Self::Sheet,
             "xp" => Self::Xp,
             "aero" => Self::Aero,
             "aero-dark" => Self::AeroDark,
+            "win7" => Self::Win7,
             "crabd" => Self::Crabd,
             _ => return None,
         })
@@ -112,12 +264,20 @@ pub fn apply_theme(
         root.set_attribute("data-theme", id.as_str());
     }
     let _ = storage.set_item(THEME_KEY, id.as_str());
+    // A group's shared styles hang off `data-look`, so they need no list of its themes.
+    match group_of(id) {
+        Some(group) => {
+            root.set_attribute("data-look", group.look);
+            let _ = storage.set_item(group.key, id.as_str());
+        }
+        None => root.remove_attribute("data-look"),
+    }
     target.dispatch("themechange");
 }
 
 pub const WINDOWS_KEY: &str = "orch.windows";
 
-/// How the panels sit in the themes that draw a desktop behind them (XP and both Aeros):
+/// How the panels sit in the themes that draw a desktop behind them (XP, both Aeros and 7):
 /// spaced apart as separate windows over the desktop, or close together as in every other theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowSpacing {
@@ -144,7 +304,10 @@ impl WindowSpacing {
 
 /// Themes whose panels float over a drawn desktop, and so offer the spacing choice.
 pub const fn has_desktop(id: ThemeId) -> bool {
-    matches!(id, ThemeId::Xp | ThemeId::Aero | ThemeId::AeroDark)
+    matches!(
+        id,
+        ThemeId::Xp | ThemeId::Aero | ThemeId::AeroDark | ThemeId::Win7
+    )
 }
 
 pub fn load_window_spacing(storage: &dyn ThemeStorage) -> WindowSpacing {
@@ -262,13 +425,15 @@ mod tests {
     }
 
     #[test]
-    fn orchid_orbit_xp_both_aeros_and_crabd_load_and_apply() {
+    fn standalone_and_desktop_themes_load_and_apply() {
         for (stored, theme) in [
             ("orchid", ThemeId::Orchid),
             ("orbit", ThemeId::Orbit),
             ("xp", ThemeId::Xp),
             ("aero", ThemeId::Aero),
             ("aero-dark", ThemeId::AeroDark),
+            ("win7", ThemeId::Win7),
+            ("sheet", ThemeId::Sheet),
             ("crabd", ThemeId::Crabd),
         ] {
             let mut storage = Memory {
@@ -338,12 +503,113 @@ mod tests {
     }
 
     #[test]
+    fn grouped_themes_sit_under_one_look_each() {
+        use super::{DESKTOP_THEMES, SYSTEM_THEMES, THEME_GROUPS, look_of, looks, theme_for_look};
+        let looks = looks();
+        let ids: Vec<&str> = looks.iter().map(|(id, _)| *id).collect();
+        assert_eq!(
+            ids,
+            [
+                "system-themes",
+                "orbit",
+                "orchid",
+                "dolphin",
+                "sheet",
+                "windows",
+                "crabd"
+            ]
+        );
+        for group in THEME_GROUPS {
+            for (id, _) in group.themes {
+                let theme = ThemeId::parse(id).unwrap();
+                assert_eq!(look_of(theme), group.look, "{id}");
+                assert_eq!(super::group_of(theme), Some(group));
+            }
+        }
+        // Every theme is reachable: on its own in Look, or in a group.
+        for (id, _) in super::THEMES {
+            let theme = ThemeId::parse(id).unwrap();
+            assert!(ids.contains(&look_of(theme)), "{id}");
+        }
+        assert!(
+            DESKTOP_THEMES
+                .themes
+                .iter()
+                .all(|(id, _)| has_desktop(ThemeId::parse(id).unwrap()))
+        );
+        assert_eq!(look_of(ThemeId::Orbit), "orbit");
+
+        let remembered = [("system-themes", ThemeId::Dusk), ("windows", ThemeId::Aero)];
+        assert_eq!(theme_for_look("windows", &remembered), Some(ThemeId::Aero));
+        assert_eq!(
+            theme_for_look("system-themes", &remembered),
+            Some(ThemeId::Dusk)
+        );
+        assert_eq!(
+            theme_for_look("system-themes", &[]),
+            Some(SYSTEM_THEMES.first)
+        );
+        assert_eq!(
+            theme_for_look("windows", &[("windows", ThemeId::Dusk)]),
+            Some(ThemeId::Xp)
+        );
+        assert_eq!(theme_for_look("orchid", &remembered), Some(ThemeId::Orchid));
+        assert_eq!(
+            theme_for_look("paper", &remembered),
+            None,
+            "grouped themes come from Theme"
+        );
+
+        let mut storage = Memory {
+            data: BTreeMap::new(),
+            fail: false,
+        };
+        assert_eq!(
+            super::remembered_themes(&storage),
+            vec![
+                ("system-themes", ThemeId::System),
+                ("dolphin", ThemeId::Abyss),
+                ("windows", ThemeId::Xp)
+            ]
+        );
+        let mut root = Attrs {
+            data: BTreeMap::new(),
+        };
+        let mut target = Counter(0);
+        apply_theme(ThemeId::AeroDark, &mut storage, &mut root, &mut target);
+        apply_theme(ThemeId::Paper, &mut storage, &mut root, &mut target);
+        apply_theme(ThemeId::Coral, &mut storage, &mut root, &mut target);
+        assert_eq!(
+            root.data.get("data-look").map(String::as_str),
+            Some("dolphin")
+        );
+        apply_theme(ThemeId::Orbit, &mut storage, &mut root, &mut target);
+        assert!(
+            !root.data.contains_key("data-look"),
+            "a theme on its own has no look"
+        );
+        assert_eq!(
+            super::remembered_themes(&storage),
+            vec![
+                ("system-themes", ThemeId::Paper),
+                ("dolphin", ThemeId::Coral),
+                ("windows", ThemeId::AeroDark)
+            ],
+            "each group keeps its own"
+        );
+        assert_eq!(
+            theme_for_look("dolphin", &[]),
+            Some(super::DOLPHIN_THEMES.first)
+        );
+    }
+
+    #[test]
     fn only_the_desktop_themes_offer_window_spacing() {
         for (id, _) in super::THEMES {
             let theme = ThemeId::parse(id).unwrap();
             assert_eq!(
                 has_desktop(theme),
-                matches!(*id, "xp" | "aero" | "aero-dark"),
+                matches!(*id, "xp" | "aero" | "aero-dark" | "win7"),
                 "{id}"
             );
         }

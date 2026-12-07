@@ -26,6 +26,7 @@ const PREF_KEYS: &[&str] = &[
     "cursorModels",
     "largeChats",
     "secondOpinion",
+    "computer",
     "usageCheck",
     "offPlans",
     "localUrl",
@@ -264,6 +265,7 @@ impl Settings {
             local_model: required_model(get("localModel"), DEFAULT_LOCAL_MODEL),
             local_small_model: optional_model(get("localSmallModel")),
             local_num_ctx: local_num_ctx(get("localNumCtx")),
+            computer: computer_prefs(get("computer")),
         }
     }
 
@@ -278,6 +280,15 @@ impl Settings {
         };
         for key in PREF_KEYS {
             if let Some(value) = patch.get(*key) {
+                // Computer use is a group; a patch changes only the keys it names.
+                if let (Value::Object(given), Some(Value::Object(kept))) = (value, next.get(*key)) {
+                    let mut merged = kept.clone();
+                    for (name, part) in given {
+                        merged.insert(name.clone(), part.clone());
+                    }
+                    next.insert((*key).to_string(), Value::Object(merged));
+                    continue;
+                }
                 next.insert((*key).to_string(), value.clone());
             }
         }
@@ -464,6 +475,21 @@ fn local_num_ctx(value: Option<&Value>) -> i64 {
         return DEFAULT_LOCAL_NUM_CTX;
     };
     number.clamp(LOCAL_NUM_CTX_MIN, LOCAL_NUM_CTX_MAX)
+}
+
+/// Settings > Computer use. Anything missing or out of range falls back to its default.
+fn computer_prefs(value: Option<&Value>) -> crate::ComputerPrefs {
+    let mut prefs: crate::ComputerPrefs = value
+        .cloned()
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default();
+    prefs.max_screens = prefs.max_screens.clamp(1, crate::MAX_SCREENS_LIMIT);
+    prefs.browser = prefs.browser.trim().to_string();
+    if prefs.browser.is_empty() {
+        prefs.browser = "auto".to_string();
+    }
+    prefs.wsl_distro = prefs.wsl_distro.trim().to_string();
+    prefs
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -887,6 +913,7 @@ mod tests {
                 local_model: DEFAULT_LOCAL_MODEL.to_string(),
                 local_small_model: None,
                 local_num_ctx: DEFAULT_LOCAL_NUM_CTX,
+                computer: Default::default(),
             }
         );
         assert_eq!(
@@ -894,10 +921,27 @@ mod tests {
             concat!(
                 r#"{"maxParallel":null,"terminalFontSize":13,"notify":true,"cloneDir":null,"#,
                 r#""uiScale":90,"usageShows":"left","leadMode":"manual","cursorModels":"own","largeChats":"ask","#,
-                r#""secondOpinion":"ask","usageCheck":true,"offPlans":[],"localUrl":"http://127.0.0.1:11434","localModel":"coder-agent","#,
-                r#""localSmallModel":null,"localNumCtx":65536}"#
+                r#""secondOpinion":"ask","usageCheck":true,"#,
+                r#""offPlans":[],"localUrl":"http://127.0.0.1:11434","localModel":"coder-agent","#,
+                r#""localSmallModel":null,"localNumCtx":65536,"computer":{"enabled":true,"#,
+                r#""defaultMode":"background","browser":"auto","keepSignIns":true,"#,
+                r#""allowDesktop":false,"pauseOnInput":true,"wslDistro":"","maxScreens":4}}"#
             )
         );
+        // Computer use is a group: a patch changes only the keys it names.
+        settings
+            .set_prefs(&serde_json::json!({"computer": {"allowDesktop": true, "maxScreens": 99}}))
+            .unwrap();
+        settings
+            .set_prefs(&serde_json::json!({"computer": {"defaultMode": "visible"}}))
+            .unwrap();
+        let computer = settings.prefs().computer;
+        assert!(computer.allow_desktop, "kept from the first patch");
+        assert_eq!(computer.max_screens, crate::MAX_SCREENS_LIMIT);
+        assert_eq!(computer.default_mode, crate::ScreenMode::Visible);
+        settings
+            .set_prefs(&serde_json::json!({"computer": {"allowDesktop": false, "maxScreens": 4, "defaultMode": "background"}}))
+            .unwrap();
         settings
             .set_prefs(&serde_json::json!({"maxParallel": 5, "notify": false, "unknown": "x"}))
             .unwrap();

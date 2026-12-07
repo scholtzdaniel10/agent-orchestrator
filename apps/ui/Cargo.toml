@@ -57,6 +57,7 @@ web-sys = { version = "0.3", features = [
     "NodeList",
     "Storage",
     "UiEvent",
+    "WheelEvent",
     "Window",
 ] }
 

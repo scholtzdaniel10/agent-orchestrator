@@ -228,6 +228,113 @@
   --radius-lg: 14px;
 }
 
+/* Dolphin (one Look, five palettes). Shared rules are under `data-look='dolphin'` further down. */
+:root[data-look='dolphin'] {
+  --font-ui: 'Geist', 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-serif: var(--font-ui);
+  --tint: var(--bg);
+  --inset: color-mix(in srgb, var(--text) 5%, var(--bg));
+  --deep: color-mix(in srgb, var(--text) 7%, var(--bg));
+  --raised: color-mix(in srgb, var(--text) 10%, var(--bg));
+  --selected: color-mix(in srgb, var(--brand) 12%, var(--inset));
+  --muted: color-mix(in srgb, var(--text) 66%, var(--bg));
+  --faint: color-mix(in srgb, var(--text) 54%, var(--bg));
+  --border: color-mix(in srgb, var(--text) 9%, var(--bg));
+  --border-strong: color-mix(in srgb, var(--text) 20%, var(--bg));
+  --frame: var(--border);
+  --radius-sm: 5px;
+  --radius: 8px;
+  --radius-lg: 10px;
+}
+
+/* Neutral greys; the main buttons are near-white. */
+:root[data-theme='abyss'] {
+  color-scheme: dark;
+  --bg: rgb(10, 10, 10);
+  --brand: rgb(229, 229, 229);
+  --text: rgb(240, 240, 240);
+  --ray: rgb(255, 255, 255);
+  --on-accent: rgb(23, 23, 23);
+  --signal: rgb(212, 163, 0);
+  --bad: rgb(248, 113, 113);
+  --diff-add: rgb(74, 222, 128);
+  --diff-del: rgb(248, 113, 113);
+  --bot-claude: rgb(249, 146, 60);
+  --bot-cursor: rgb(94, 234, 212);
+  --bot-grok: rgb(192, 160, 255);
+}
+
+:root[data-theme='lagoon'] {
+  color-scheme: dark;
+  --bg: rgb(6, 16, 18);
+  --brand: rgb(94, 234, 212);
+  --text: rgb(226, 244, 244);
+  --ray: rgb(153, 246, 228);
+  --on-accent: rgb(4, 47, 42);
+  --signal: rgb(229, 181, 61);
+  --bad: rgb(255, 128, 128);
+  --diff-add: rgb(94, 234, 212);
+  --diff-del: rgb(255, 128, 128);
+  --bot-claude: rgb(251, 170, 100);
+  --bot-cursor: rgb(125, 200, 255);
+  --bot-grok: rgb(200, 170, 255);
+}
+
+:root[data-theme='bottlenose'] {
+  color-scheme: dark;
+  --bg: rgb(13, 17, 23);
+  --brand: rgb(141, 180, 255);
+  --text: rgb(230, 237, 243);
+  --ray: rgb(180, 205, 255);
+  --on-accent: rgb(11, 26, 51);
+  --signal: rgb(210, 153, 34);
+  --bad: rgb(244, 112, 103);
+  --diff-add: rgb(86, 211, 100);
+  --diff-del: rgb(244, 112, 103);
+  --bot-claude: rgb(240, 136, 62);
+  --bot-cursor: rgb(86, 212, 190);
+  --bot-grok: rgb(190, 160, 255);
+}
+
+:root[data-theme='shallows'],
+:root[data-theme='coral'] {
+  color-scheme: light;
+  --ray: var(--brand);
+  --on-accent: rgb(255, 255, 255);
+  --bot-claude: rgb(158, 71, 24);
+  --bot-cursor: rgb(0, 111, 81);
+  --bot-grok: rgb(110, 60, 200);
+  --inset: color-mix(in srgb, var(--text) 3.5%, var(--bg));
+  --deep: color-mix(in srgb, var(--text) 5.5%, var(--bg));
+  --raised: color-mix(in srgb, var(--text) 7%, var(--bg));
+  --selected: color-mix(in srgb, var(--brand) 9%, var(--inset));
+  --muted: color-mix(in srgb, var(--text) 74%, var(--bg));
+  --faint: color-mix(in srgb, var(--text) 62%, var(--bg));
+  --border: color-mix(in srgb, var(--text) 11%, var(--bg));
+  --border-strong: color-mix(in srgb, var(--text) 26%, var(--bg));
+}
+
+:root[data-theme='shallows'] {
+  --bg: rgb(255, 255, 255);
+  --brand: rgb(23, 23, 23);
+  --text: rgb(10, 10, 10);
+  --on-accent: rgb(250, 250, 250);
+  --signal: rgb(161, 98, 7);
+  --bad: rgb(192, 53, 43);
+  --diff-add: rgb(21, 128, 61);
+  --diff-del: rgb(192, 53, 43);
+}
+
+:root[data-theme='coral'] {
+  --bg: rgb(255, 251, 248);
+  --brand: rgb(200, 67, 46);
+  --text: rgb(36, 24, 20);
+  --signal: rgb(163, 95, 0);
+  --bad: rgb(179, 48, 42);
+  --diff-add: rgb(31, 122, 74);
+  --diff-del: rgb(179, 48, 42);
+}
+
 *,
 *::before,
 *::after {
@@ -2186,7 +2293,8 @@ input:not([type='checkbox']):not([type='radio']) {
   padding: 8px;
   overflow: hidden;
   border-radius: var(--radius-lg);
-  background: var(--bg);
+  /* See-through, so the background art behind the terminals shows. */
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
 }
 
 .terminal-pane.is-only,
@@ -2230,9 +2338,9 @@ input:not([type='checkbox']):not([type='radio']) {
   overflow: hidden;
 }
 
-/* xterm paints the strip below the last whole row black; match the theme instead. */
+/* xterm paints the strip below the last whole row black; let the pane show through instead. */
 .terminal-host .xterm .xterm-viewport {
-  background-color: var(--bg);
+  background-color: transparent;
 }
 
 .lead-chat > .output-error {
@@ -4594,7 +4702,7 @@ button.job-step {
   min-height: 0;
   padding: 8px;
   overflow: hidden;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
 }
 
 .pane-empty-actions {
@@ -5031,6 +5139,30 @@ button.job-step {
 
 .workspace-empty > :not(.ascii-field) {
   position: relative;
+}
+
+/* Orbit's black hole, while things wait on the person: field.js sets where it is. */
+.field-hit {
+  display: none;
+}
+
+:root[data-theme='orbit'] .workspace-empty > .field-hit {
+  position: absolute;
+  top: calc(var(--hole-y, 14%) - var(--hole-r, 40px));
+  left: calc(var(--hole-x, 50%) - var(--hole-r, 40px));
+  display: block;
+  width: calc(var(--hole-r, 40px) * 2);
+  height: calc(var(--hole-r, 40px) * 2);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+:root[data-theme='orbit'] .workspace-empty > .field-hit:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
 }
 
 .workspace-empty-copy {
@@ -8021,6 +8153,33 @@ label,
   font-style: italic;
 }
 
+.tab-file .tab-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.file-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+  min-height: 0;
+  margin: 0 8px 8px;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--deep);
+}
+
+.file-pane .files-preview-head {
+  padding: 0;
+}
+
+.file-pane .files-editor-host {
+  font-size: 13px;
+}
+
 .agent-pane {
   display: flex;
   flex: 1;
@@ -8974,6 +9133,281 @@ input, textarea {
   outline-color: var(--brand);
 }
 
+/* Dolphin: a lighter sidebar and Lead beside a dark workspace, thin borders, quiet buttons. */
+:root[data-look='dolphin'] .sidebar-slot,
+:root[data-look='dolphin'] .drawer {
+  background: var(--inset);
+}
+
+:root[data-look='dolphin'] .command-rail,
+:root[data-look='dolphin'] .status-bar,
+:root[data-look='dolphin'] .tab-bar {
+  background: var(--bg);
+}
+
+:root[data-look='dolphin'] .tab,
+:root[data-look='dolphin'] .tab-item {
+  border-radius: 6px 6px 0 0;
+}
+
+:root[data-look='dolphin'] .tab.is-selected,
+:root[data-look='dolphin'] .tab-item.is-selected,
+:root[data-look='dolphin'] .tab.is-selected:hover,
+:root[data-look='dolphin'] .tab-item.is-selected:hover {
+  border-color: transparent;
+  background: var(--deep);
+  box-shadow: inset 0 -2px 0 var(--brand);
+}
+
+:root[data-look='dolphin'] .project-row.is-selected,
+:root[data-look='dolphin'] .project-chat-row.is-selected,
+:root[data-look='dolphin'] .project-worktree-row.is-selected,
+:root[data-look='dolphin'] .settings-nav-item.is-selected,
+:root[data-look='dolphin'] .job-row.is-selected,
+:root[data-look='dolphin'] .goal-row.is-selected,
+:root[data-look='dolphin'] .new-task-choice.is-selected,
+:root[data-look='dolphin'] .command-destination.is-active {
+  border-color: transparent;
+  border-radius: var(--radius);
+  background: var(--selected);
+  box-shadow: none;
+}
+
+:root[data-look='dolphin'] .project-row.is-selected::before,
+:root[data-look='dolphin'] .project-chat-row.is-selected::before,
+:root[data-look='dolphin'] .project-worktree-row.is-selected::before,
+:root[data-look='dolphin'] .settings-nav-item.is-selected::before,
+:root[data-look='dolphin'] .job-row.is-selected::before {
+  content: none;
+}
+
+:root[data-look='dolphin'] .sidebar-new-task,
+:root[data-look='dolphin'] .sidebar-new-task:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+  font-weight: 500;
+  opacity: 1;
+}
+
+:root[data-look='dolphin'] .sidebar-new-task:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 11%, transparent);
+}
+
+:root[data-look='dolphin'] .btn-primary {
+  font-weight: 600;
+}
+
+:root[data-look='dolphin'] .app-name {
+  text-transform: none;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+}
+
+/* No gold or serif: the wordmark, seal and empty-workspace heading follow the palette. */
+:root[data-look='dolphin'] .roman-workspace {
+  --standard: var(--muted);
+  --font-serif: var(--font-ui);
+}
+
+:root[data-look='dolphin'] .campaign-title {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+:root[data-look='dolphin'] :focus,
+:root[data-look='dolphin'] :focus-visible,
+:root[data-look='dolphin'] :focus-within {
+  outline-color: var(--brand);
+}
+
+/* Spreadsheet: a workbook. A green title bar, square cells with grey gridlines, column letters
+   and row numbers around the empty workspace, and selections drawn as a selected cell. */
+:root[data-theme='sheet'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --text: #201f1e;
+  --brand: #217346;
+  --on-accent: #ffffff;
+  --ray: #217346;
+  --signal: #8a5a00;
+  --bad: #a4262c;
+  --diff-add: #107c41;
+  --diff-del: #a4262c;
+  --bot-claude: #9e4718;
+  --bot-cursor: #006f51;
+  --bot-grok: #6e3cc8;
+  --tint: #ffffff;
+  --inset: #f3f2f1;
+  --deep: #edebe9;
+  --raised: #e1dfdd;
+  --selected: #e3f1e8;
+  --muted: #484644;
+  --faint: #605e5c;
+  --border: #d4d4d4;
+  --border-strong: #a19f9d;
+  --frame: #c8c6c4;
+  --font-ui: 'Aptos', 'Calibri', 'Segoe UI', system-ui, sans-serif;
+  --font-serif: var(--font-ui);
+  --radius-sm: 0;
+  --radius: 2px;
+  --radius-lg: 2px;
+  --sheet-cell-w: 72px;
+  --sheet-cell-h: 22px;
+  --sheet-head: 40px;
+  --sheet-cols: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1872' height='22' font-family='Segoe UI,sans-serif' font-size='11' text-anchor='middle' fill='%235F5F5F' stroke='%23D4D4D4'%3E%3Cg stroke='none'%3E%3Ctext x='36' y='15'%3EA%3C/text%3E%3Ctext x='108' y='15'%3EB%3C/text%3E%3Ctext x='180' y='15'%3EC%3C/text%3E%3Ctext x='252' y='15'%3ED%3C/text%3E%3Ctext x='324' y='15'%3EE%3C/text%3E%3Ctext x='396' y='15'%3EF%3C/text%3E%3Ctext x='468' y='15'%3EG%3C/text%3E%3Ctext x='540' y='15'%3EH%3C/text%3E%3Ctext x='612' y='15'%3EI%3C/text%3E%3Ctext x='684' y='15'%3EJ%3C/text%3E%3Ctext x='756' y='15'%3EK%3C/text%3E%3Ctext x='828' y='15'%3EL%3C/text%3E%3Ctext x='900' y='15'%3EM%3C/text%3E%3Ctext x='972' y='15'%3EN%3C/text%3E%3Ctext x='1044' y='15'%3EO%3C/text%3E%3Ctext x='1116' y='15'%3EP%3C/text%3E%3Ctext x='1188' y='15'%3EQ%3C/text%3E%3Ctext x='1260' y='15'%3ER%3C/text%3E%3Ctext x='1332' y='15'%3ES%3C/text%3E%3Ctext x='1404' y='15'%3ET%3C/text%3E%3Ctext x='1476' y='15'%3EU%3C/text%3E%3Ctext x='1548' y='15'%3EV%3C/text%3E%3Ctext x='1620' y='15'%3EW%3C/text%3E%3Ctext x='1692' y='15'%3EX%3C/text%3E%3Ctext x='1764' y='15'%3EY%3C/text%3E%3Ctext x='1836' y='15'%3EZ%3C/text%3E%3C/g%3E%3Cpath d='M71.5 0V22'/%3E%3Cpath d='M143.5 0V22'/%3E%3Cpath d='M215.5 0V22'/%3E%3Cpath d='M287.5 0V22'/%3E%3Cpath d='M359.5 0V22'/%3E%3Cpath d='M431.5 0V22'/%3E%3Cpath d='M503.5 0V22'/%3E%3Cpath d='M575.5 0V22'/%3E%3Cpath d='M647.5 0V22'/%3E%3Cpath d='M719.5 0V22'/%3E%3Cpath d='M791.5 0V22'/%3E%3Cpath d='M863.5 0V22'/%3E%3Cpath d='M935.5 0V22'/%3E%3Cpath d='M1007.5 0V22'/%3E%3Cpath d='M1079.5 0V22'/%3E%3Cpath d='M1151.5 0V22'/%3E%3Cpath d='M1223.5 0V22'/%3E%3Cpath d='M1295.5 0V22'/%3E%3Cpath d='M1367.5 0V22'/%3E%3Cpath d='M1439.5 0V22'/%3E%3Cpath d='M1511.5 0V22'/%3E%3Cpath d='M1583.5 0V22'/%3E%3Cpath d='M1655.5 0V22'/%3E%3Cpath d='M1727.5 0V22'/%3E%3Cpath d='M1799.5 0V22'/%3E%3Cpath d='M1871.5 0V22'/%3E%3C/svg%3E");
+  --sheet-rows: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='1980' font-family='Segoe UI,sans-serif' font-size='11' text-anchor='middle' fill='%235F5F5F' stroke='%23D4D4D4'%3E%3Cg stroke='none'%3E%3Ctext x='20' y='15'%3E1%3C/text%3E%3Ctext x='20' y='37'%3E2%3C/text%3E%3Ctext x='20' y='59'%3E3%3C/text%3E%3Ctext x='20' y='81'%3E4%3C/text%3E%3Ctext x='20' y='103'%3E5%3C/text%3E%3Ctext x='20' y='125'%3E6%3C/text%3E%3Ctext x='20' y='147'%3E7%3C/text%3E%3Ctext x='20' y='169'%3E8%3C/text%3E%3Ctext x='20' y='191'%3E9%3C/text%3E%3Ctext x='20' y='213'%3E10%3C/text%3E%3Ctext x='20' y='235'%3E11%3C/text%3E%3Ctext x='20' y='257'%3E12%3C/text%3E%3Ctext x='20' y='279'%3E13%3C/text%3E%3Ctext x='20' y='301'%3E14%3C/text%3E%3Ctext x='20' y='323'%3E15%3C/text%3E%3Ctext x='20' y='345'%3E16%3C/text%3E%3Ctext x='20' y='367'%3E17%3C/text%3E%3Ctext x='20' y='389'%3E18%3C/text%3E%3Ctext x='20' y='411'%3E19%3C/text%3E%3Ctext x='20' y='433'%3E20%3C/text%3E%3Ctext x='20' y='455'%3E21%3C/text%3E%3Ctext x='20' y='477'%3E22%3C/text%3E%3Ctext x='20' y='499'%3E23%3C/text%3E%3Ctext x='20' y='521'%3E24%3C/text%3E%3Ctext x='20' y='543'%3E25%3C/text%3E%3Ctext x='20' y='565'%3E26%3C/text%3E%3Ctext x='20' y='587'%3E27%3C/text%3E%3Ctext x='20' y='609'%3E28%3C/text%3E%3Ctext x='20' y='631'%3E29%3C/text%3E%3Ctext x='20' y='653'%3E30%3C/text%3E%3Ctext x='20' y='675'%3E31%3C/text%3E%3Ctext x='20' y='697'%3E32%3C/text%3E%3Ctext x='20' y='719'%3E33%3C/text%3E%3Ctext x='20' y='741'%3E34%3C/text%3E%3Ctext x='20' y='763'%3E35%3C/text%3E%3Ctext x='20' y='785'%3E36%3C/text%3E%3Ctext x='20' y='807'%3E37%3C/text%3E%3Ctext x='20' y='829'%3E38%3C/text%3E%3Ctext x='20' y='851'%3E39%3C/text%3E%3Ctext x='20' y='873'%3E40%3C/text%3E%3Ctext x='20' y='895'%3E41%3C/text%3E%3Ctext x='20' y='917'%3E42%3C/text%3E%3Ctext x='20' y='939'%3E43%3C/text%3E%3Ctext x='20' y='961'%3E44%3C/text%3E%3Ctext x='20' y='983'%3E45%3C/text%3E%3Ctext x='20' y='1005'%3E46%3C/text%3E%3Ctext x='20' y='1027'%3E47%3C/text%3E%3Ctext x='20' y='1049'%3E48%3C/text%3E%3Ctext x='20' y='1071'%3E49%3C/text%3E%3Ctext x='20' y='1093'%3E50%3C/text%3E%3Ctext x='20' y='1115'%3E51%3C/text%3E%3Ctext x='20' y='1137'%3E52%3C/text%3E%3Ctext x='20' y='1159'%3E53%3C/text%3E%3Ctext x='20' y='1181'%3E54%3C/text%3E%3Ctext x='20' y='1203'%3E55%3C/text%3E%3Ctext x='20' y='1225'%3E56%3C/text%3E%3Ctext x='20' y='1247'%3E57%3C/text%3E%3Ctext x='20' y='1269'%3E58%3C/text%3E%3Ctext x='20' y='1291'%3E59%3C/text%3E%3Ctext x='20' y='1313'%3E60%3C/text%3E%3Ctext x='20' y='1335'%3E61%3C/text%3E%3Ctext x='20' y='1357'%3E62%3C/text%3E%3Ctext x='20' y='1379'%3E63%3C/text%3E%3Ctext x='20' y='1401'%3E64%3C/text%3E%3Ctext x='20' y='1423'%3E65%3C/text%3E%3Ctext x='20' y='1445'%3E66%3C/text%3E%3Ctext x='20' y='1467'%3E67%3C/text%3E%3Ctext x='20' y='1489'%3E68%3C/text%3E%3Ctext x='20' y='1511'%3E69%3C/text%3E%3Ctext x='20' y='1533'%3E70%3C/text%3E%3Ctext x='20' y='1555'%3E71%3C/text%3E%3Ctext x='20' y='1577'%3E72%3C/text%3E%3Ctext x='20' y='1599'%3E73%3C/text%3E%3Ctext x='20' y='1621'%3E74%3C/text%3E%3Ctext x='20' y='1643'%3E75%3C/text%3E%3Ctext x='20' y='1665'%3E76%3C/text%3E%3Ctext x='20' y='1687'%3E77%3C/text%3E%3Ctext x='20' y='1709'%3E78%3C/text%3E%3Ctext x='20' y='1731'%3E79%3C/text%3E%3Ctext x='20' y='1753'%3E80%3C/text%3E%3Ctext x='20' y='1775'%3E81%3C/text%3E%3Ctext x='20' y='1797'%3E82%3C/text%3E%3Ctext x='20' y='1819'%3E83%3C/text%3E%3Ctext x='20' y='1841'%3E84%3C/text%3E%3Ctext x='20' y='1863'%3E85%3C/text%3E%3Ctext x='20' y='1885'%3E86%3C/text%3E%3Ctext x='20' y='1907'%3E87%3C/text%3E%3Ctext x='20' y='1929'%3E88%3C/text%3E%3Ctext x='20' y='1951'%3E89%3C/text%3E%3Ctext x='20' y='1973'%3E90%3C/text%3E%3C/g%3E%3Cpath d='M0 21.5H40'/%3E%3Cpath d='M0 43.5H40'/%3E%3Cpath d='M0 65.5H40'/%3E%3Cpath d='M0 87.5H40'/%3E%3Cpath d='M0 109.5H40'/%3E%3Cpath d='M0 131.5H40'/%3E%3Cpath d='M0 153.5H40'/%3E%3Cpath d='M0 175.5H40'/%3E%3Cpath d='M0 197.5H40'/%3E%3Cpath d='M0 219.5H40'/%3E%3Cpath d='M0 241.5H40'/%3E%3Cpath d='M0 263.5H40'/%3E%3Cpath d='M0 285.5H40'/%3E%3Cpath d='M0 307.5H40'/%3E%3Cpath d='M0 329.5H40'/%3E%3Cpath d='M0 351.5H40'/%3E%3Cpath d='M0 373.5H40'/%3E%3Cpath d='M0 395.5H40'/%3E%3Cpath d='M0 417.5H40'/%3E%3Cpath d='M0 439.5H40'/%3E%3Cpath d='M0 461.5H40'/%3E%3Cpath d='M0 483.5H40'/%3E%3Cpath d='M0 505.5H40'/%3E%3Cpath d='M0 527.5H40'/%3E%3Cpath d='M0 549.5H40'/%3E%3Cpath d='M0 571.5H40'/%3E%3Cpath d='M0 593.5H40'/%3E%3Cpath d='M0 615.5H40'/%3E%3Cpath d='M0 637.5H40'/%3E%3Cpath d='M0 659.5H40'/%3E%3Cpath d='M0 681.5H40'/%3E%3Cpath d='M0 703.5H40'/%3E%3Cpath d='M0 725.5H40'/%3E%3Cpath d='M0 747.5H40'/%3E%3Cpath d='M0 769.5H40'/%3E%3Cpath d='M0 791.5H40'/%3E%3Cpath d='M0 813.5H40'/%3E%3Cpath d='M0 835.5H40'/%3E%3Cpath d='M0 857.5H40'/%3E%3Cpath d='M0 879.5H40'/%3E%3Cpath d='M0 901.5H40'/%3E%3Cpath d='M0 923.5H40'/%3E%3Cpath d='M0 945.5H40'/%3E%3Cpath d='M0 967.5H40'/%3E%3Cpath d='M0 989.5H40'/%3E%3Cpath d='M0 1011.5H40'/%3E%3Cpath d='M0 1033.5H40'/%3E%3Cpath d='M0 1055.5H40'/%3E%3Cpath d='M0 1077.5H40'/%3E%3Cpath d='M0 1099.5H40'/%3E%3Cpath d='M0 1121.5H40'/%3E%3Cpath d='M0 1143.5H40'/%3E%3Cpath d='M0 1165.5H40'/%3E%3Cpath d='M0 1187.5H40'/%3E%3Cpath d='M0 1209.5H40'/%3E%3Cpath d='M0 1231.5H40'/%3E%3Cpath d='M0 1253.5H40'/%3E%3Cpath d='M0 1275.5H40'/%3E%3Cpath d='M0 1297.5H40'/%3E%3Cpath d='M0 1319.5H40'/%3E%3Cpath d='M0 1341.5H40'/%3E%3Cpath d='M0 1363.5H40'/%3E%3Cpath d='M0 1385.5H40'/%3E%3Cpath d='M0 1407.5H40'/%3E%3Cpath d='M0 1429.5H40'/%3E%3Cpath d='M0 1451.5H40'/%3E%3Cpath d='M0 1473.5H40'/%3E%3Cpath d='M0 1495.5H40'/%3E%3Cpath d='M0 1517.5H40'/%3E%3Cpath d='M0 1539.5H40'/%3E%3Cpath d='M0 1561.5H40'/%3E%3Cpath d='M0 1583.5H40'/%3E%3Cpath d='M0 1605.5H40'/%3E%3Cpath d='M0 1627.5H40'/%3E%3Cpath d='M0 1649.5H40'/%3E%3Cpath d='M0 1671.5H40'/%3E%3Cpath d='M0 1693.5H40'/%3E%3Cpath d='M0 1715.5H40'/%3E%3Cpath d='M0 1737.5H40'/%3E%3Cpath d='M0 1759.5H40'/%3E%3Cpath d='M0 1781.5H40'/%3E%3Cpath d='M0 1803.5H40'/%3E%3Cpath d='M0 1825.5H40'/%3E%3Cpath d='M0 1847.5H40'/%3E%3Cpath d='M0 1869.5H40'/%3E%3Cpath d='M0 1891.5H40'/%3E%3Cpath d='M0 1913.5H40'/%3E%3Cpath d='M0 1935.5H40'/%3E%3Cpath d='M0 1957.5H40'/%3E%3Cpath d='M0 1979.5H40'/%3E%3C/svg%3E");
+}
+
+:root[data-theme='sheet'] .roman-workspace {
+  --standard: #217346;
+}
+
+/* The title bar: workbook green with white text. */
+:root[data-theme='sheet'] .app-header {
+  --text: #ffffff;
+  --muted: #e6f2eb;
+  --faint: #cfe5d8;
+  --border: rgba(255, 255, 255, 0.35);
+  --raised: rgba(255, 255, 255, 0.16);
+  --selected: rgba(255, 255, 255, 0.22);
+  border-bottom: 0;
+  background: #217346;
+  color: #ffffff;
+}
+
+:root[data-theme='sheet'] .app-header .btn {
+  border-color: rgba(255, 255, 255, 0.45);
+  background: transparent;
+  color: #ffffff;
+}
+
+:root[data-theme='sheet'] .app-header .btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme='sheet'] .app-header .btn-primary,
+:root[data-theme='sheet'] .app-header .btn-primary:hover:not(:disabled) {
+  border-color: #ffffff;
+  background: #ffffff;
+  color: #185c37;
+}
+
+:root[data-theme='sheet'] .app-name {
+  color: #ffffff;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* The ribbon: the rail and side panels on light grey, the open tab underlined in green. */
+:root[data-theme='sheet'] .command-rail,
+:root[data-theme='sheet'] .roman-workspace .sidebar-slot,
+:root[data-theme='sheet'] .drawer {
+  background: var(--inset);
+}
+
+:root[data-theme='sheet'] .roman-workspace :is(.workspace, .drawer) {
+  border-color: var(--frame);
+  border-radius: 2px;
+}
+
+:root[data-theme='sheet'] .roman-workspace .workspace .tab-bar {
+  border-radius: 0;
+}
+
+:root[data-theme='sheet'] .tab,
+:root[data-theme='sheet'] .tab-item {
+  border-radius: 0;
+}
+
+:root[data-theme='sheet'] .tab.is-selected,
+:root[data-theme='sheet'] .tab-item.is-selected,
+:root[data-theme='sheet'] .tab.is-selected:hover,
+:root[data-theme='sheet'] .tab-item.is-selected:hover {
+  border-color: transparent;
+  background: var(--bg);
+  box-shadow: inset 0 -3px 0 var(--brand);
+}
+
+:root[data-theme='sheet'] .tab.is-selected,
+:root[data-theme='sheet'] .tab-item.is-selected .tab {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+/* Selection: the selected cell, a green box over a pale green fill. */
+:root[data-theme='sheet'] .project-row.is-selected,
+:root[data-theme='sheet'] .project-chat-row.is-selected,
+:root[data-theme='sheet'] .project-worktree-row.is-selected,
+:root[data-theme='sheet'] .settings-nav-item.is-selected,
+:root[data-theme='sheet'] .job-row.is-selected,
+:root[data-theme='sheet'] .goal-row.is-selected,
+:root[data-theme='sheet'] .new-task-choice.is-selected,
+:root[data-theme='sheet'] .command-destination.is-active {
+  border-color: transparent;
+  border-radius: 0;
+  background: var(--selected);
+  box-shadow: inset 0 0 0 2px var(--brand);
+}
+
+:root[data-theme='sheet'] .project-row.is-selected::before,
+:root[data-theme='sheet'] .project-chat-row.is-selected::before,
+:root[data-theme='sheet'] .project-worktree-row.is-selected::before,
+:root[data-theme='sheet'] .settings-nav-item.is-selected::before,
+:root[data-theme='sheet'] .job-row.is-selected::before {
+  content: none;
+}
+
+/* Buttons: flat and nearly square. */
+:root[data-theme='sheet'] :is(.btn, .sidebar-new-task) {
+  border-radius: 2px;
+}
+
+/* The empty workspace is a sheet: the header row and column, then the grid. */
+:root[data-theme='sheet'] .ascii-field {
+  display: none;
+}
+
+:root[data-theme='sheet'] .workspace-empty {
+  background:
+    linear-gradient(var(--deep), var(--deep)) 0 0 / var(--sheet-head) var(--sheet-cell-h) no-repeat,
+    var(--sheet-cols) var(--sheet-head) 0 / auto var(--sheet-cell-h) no-repeat,
+    linear-gradient(var(--inset), var(--inset)) 0 0 / 100% var(--sheet-cell-h) no-repeat,
+    var(--sheet-rows) 0 var(--sheet-cell-h) / var(--sheet-head) auto no-repeat,
+    linear-gradient(var(--inset), var(--inset)) 0 0 / var(--sheet-head) 100% no-repeat,
+    linear-gradient(to right, var(--border) 1px, transparent 1px) calc(var(--sheet-head) - 1px) 0 / var(--sheet-cell-w) 100%,
+    linear-gradient(to bottom, var(--border) 1px, transparent 1px) 0 calc(var(--sheet-cell-h) - 1px) / 100% var(--sheet-cell-h),
+    var(--bg);
+}
+
+/* The title and line under it sit in cells: white behind them, so the grid reads as the paper. */
+:root[data-theme='sheet'] .workspace-empty > :is(.campaign-title, .workspace-empty-copy) {
+  padding: 2px 10px;
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+:root[data-theme='sheet'] .campaign-seal {
+  border-radius: 2px;
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #ffffff;
+  font-family: var(--font-ui);
+  font-weight: 700;
+}
+
+:root[data-theme='sheet'] .campaign-title {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+/* The status bar, as a workbook's. */
+:root[data-theme='sheet'] .status-bar {
+  border-top: 1px solid var(--frame);
+  background: var(--inset);
+}
+
 /* Settings → Updates */
 /* Saved chat and job search */
 .history-search {
@@ -9203,51 +9637,51 @@ input, textarea {
    and Settings float apart over the desktop, 24px from the top, 64px from the bottom so the
    hill shows, and 24px from each other. The drag handles sit in the middle of the gaps, as tall
    as the windows, and show their line only when pointed at: the desktop is the divider. */
-:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark']):not([data-windows='compact']) .roman-workspace .sidebar-slot {
+:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']):not([data-windows='compact']) .roman-workspace .sidebar-slot {
   margin: 24px 0 64px 24px;
   overflow: hidden;
 }
 
-:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark']):not([data-windows='compact']) .roman-workspace .workspace {
+:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']):not([data-windows='compact']) .roman-workspace .workspace {
   margin: 24px 40px 64px 24px;
 }
 
-:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark']):not([data-windows='compact']) .roman-workspace .workspace:has(~ .drawer) {
+:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']):not([data-windows='compact']) .roman-workspace .workspace:has(~ .drawer) {
   margin-right: 24px;
 }
 
-:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark']):not([data-windows='compact']) .roman-workspace .drawer {
+:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']):not([data-windows='compact']) .roman-workspace .drawer {
   margin: 24px 40px 64px 0;
 }
 
-:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark']):not([data-windows='compact']) .roman-workspace .layout-handle-sidebar {
+:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']):not([data-windows='compact']) .roman-workspace .layout-handle-sidebar {
   margin: 24px -17px 64px 7px;
 }
 
-:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark']):not([data-windows='compact']) .roman-workspace .layout-handle-drawer {
+:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']):not([data-windows='compact']) .roman-workspace .layout-handle-drawer {
   margin: 24px 0 64px -17px;
 }
 
-:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark']):not([data-windows='compact']) .roman-workspace .layout-handle::after {
+:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']):not([data-windows='compact']) .roman-workspace .layout-handle::after {
   background: transparent;
 }
 
-:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark']):not([data-windows='compact']) .roman-workspace .layout-handle:is(:hover, :focus-visible, .is-dragging)::after {
+:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']):not([data-windows='compact']) .roman-workspace .layout-handle:is(:hover, :focus-visible, .is-dragging)::after {
   background: #fff;
 }
 
-:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark']):not([data-windows='compact']) .app.is-drawer-overlay .workspace {
+:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']):not([data-windows='compact']) .app.is-drawer-overlay .workspace {
   margin-right: 40px;
 }
 
-:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark']):not([data-windows='compact']) .app.is-drawer-overlay .layout-handle-drawer {
+:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']):not([data-windows='compact']) .app.is-drawer-overlay .layout-handle-drawer {
   top: 24px;
   right: calc(var(--layout-drawer, 420px) + 40px);
   bottom: 64px;
   margin: 0;
 }
 
-:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark']):not([data-windows='compact']) .setup-slot > :is(.settings-page, .setup-screen) {
+:root:is([data-theme='xp'], [data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']):not([data-windows='compact']) .setup-slot > :is(.settings-page, .setup-screen) {
   margin: 24px 40px 64px;
 }
 
@@ -9573,6 +10007,87 @@ input, textarea {
   --aero-scroll: #9cbfdc;
 }
 
+/* Windows 7: Aero's glass, bluer and clearer, over deep blue with streaks of light. */
+:root[data-theme='win7'] {
+  color-scheme: light;
+  --bg: #f3f8fc;
+  --text: #0f2236;
+  --brand: #1565b3;
+  --on-accent: #fff;
+  --ray: #2f8fdc;
+  --signal: #865400;
+  --bad: #ad2419;
+  --diff-add: #0b6b34;
+  --diff-del: #ad2419;
+  --bot-claude: #9e4718;
+  --bot-cursor: #006f51;
+  --bot-grok: #6e3cc8;
+  --tint: #f3f8fc;
+  --inset: #eaf3fa;
+  --deep: #dfeaf4;
+  --raised: #e5f3fc;
+  --selected: #d3ecfb;
+  --muted: #3c5268;
+  --faint: #56697c;
+  --border: #a9c3da;
+  --border-strong: #6f8fae;
+  --frame: #8fb2d0;
+  /* Deep blue with soft streaks of light across the middle. */
+  --aero-backdrop: 
+    radial-gradient(ellipse 34% 9% at 30% 38%, rgba(190, 235, 255, 0.45), transparent 70%),
+    radial-gradient(ellipse 46% 7% at 62% 47%, rgba(150, 215, 255, 0.38), transparent 70%),
+    radial-gradient(ellipse 28% 6% at 74% 30%, rgba(210, 242, 255, 0.3), transparent 70%),
+    radial-gradient(ellipse 52% 10% at 44% 58%, rgba(120, 200, 255, 0.28), transparent 72%),
+    radial-gradient(ellipse 38% 30% at 52% 46%, rgba(90, 175, 245, 0.45), transparent 75%),
+    linear-gradient(170deg, #0a3a7a 0%, #1460b8 34%, #2a86dc 52%, #135aaa 74%, #082c60 100%);
+  --aero-glass: rgba(245, 250, 255, 0.84);
+  --aero-glass-solid: rgba(246, 251, 255, 0.94);
+  --aero-glass-border: rgba(255, 255, 255, 0.8);
+  --aero-glass-edge: 0 0 0 1px rgba(14, 52, 96, 0.45), 0 12px 32px rgba(0, 22, 60, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --aero-bar: rgba(168, 204, 240, 0.8);
+  --aero-bar-sheen: linear-gradient(to bottom, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.18) 50%, rgba(255, 255, 255, 0) 51%);
+  --aero-bar-edge: rgba(255, 255, 255, 0.7);
+  --aero-bar-shadow: rgba(10, 40, 80, 0.35);
+  --aero-side: rgba(224, 238, 252, 0.85);
+  --aero-sheen: linear-gradient(to bottom, rgba(255, 255, 255, 0.95) 0%, rgba(233, 243, 253, 0.88) 49%, rgba(212, 230, 248, 0.88) 50%, rgba(226, 239, 252, 0.92) 100%);
+  --aero-wordmark: #0b2a45;
+  --aero-wordmark-glow: 0 0 10px #fff, 0 0 2px #fff;
+  --aero-button: linear-gradient(to bottom, #f2f2f2 0%, #ebebeb 49%, #dddddd 50%, #cfcfcf 100%);
+  --aero-button-border: #707070;
+  --aero-button-text: #10202f;
+  --aero-button-inner: inset 0 0 0 1px rgba(255, 255, 255, 0.75);
+  --aero-button-hover: linear-gradient(to bottom, #eaf6fd 0%, #d9f0fc 49%, #bee6fd 50%, #a7d9f5 100%);
+  --aero-button-hover-border: #3c7fb1;
+  --aero-button-hover-glow: inset 0 0 0 1px rgba(255, 255, 255, 0.75);
+  --aero-button-down: linear-gradient(to bottom, #e5f4fc 0%, #c4e5f6 49%, #98d1ef 50%, #68b3db 100%);
+  --aero-button-down-border: #2c628b;
+  --aero-orb: linear-gradient(to bottom, #6cc6fb 0%, #2a8fd6 49%, #0868b0 50%, #1f86cd 100%);
+  --aero-orb-border: #0a4f86;
+  --aero-orb-glow: rgba(70, 170, 255, 0.55);
+  --aero-field: #fff;
+  --aero-field-border: #abadb3;
+  --aero-field-top: #8e8f8f;
+  --aero-field-hover: #5794bf;
+  --aero-field-focus: #3d7bad;
+  --aero-pick: linear-gradient(to bottom, #f1f8fd 0%, #d5effc 100%);
+  --aero-pick-border: #84c6ed;
+  --aero-pick-inner: rgba(255, 255, 255, 0.7);
+  --aero-hover: linear-gradient(to bottom, #f5fbfe 0%, #e1f2fc 100%);
+  --aero-hover-border: #b8e3fb;
+  --aero-menu: rgba(250, 252, 255, 0.95);
+  --aero-menu-border: #979797;
+  --aero-menu-shadow: 3px 4px 10px rgba(0, 0, 0, 0.28);
+  --aero-menu-sheen: linear-gradient(to bottom, rgba(255, 255, 255, 0.9) 0%, rgba(240, 246, 251, 0.6) 100%);
+  --aero-menu-inner: rgba(255, 255, 255, 0.9);
+  --aero-gutter: #f1f1f1;
+  --aero-gutter-line: #e2e3e3;
+  --aero-gutter-shine: #fff;
+  --aero-track: linear-gradient(to bottom, #e6e6e6 0%, #f7f7f7 100%);
+  --aero-track-border: #b2b2b2;
+  --aero-focus: #2b8ae0;
+  --aero-scroll: #9cbfdc;
+}
+
 /* Dark Aero: black glass over a night sky with aqua light, glossy dark buttons that glow aqua. */
 :root[data-theme='aero-dark'] {
   color-scheme: dark;
@@ -9657,7 +10172,7 @@ input, textarea {
   --aero-scroll: #3d5a74;
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) {
   --font-ui: 'Segoe UI', 'Segoe UI Variable Text', system-ui, sans-serif;
   --font-serif: 'Segoe UI Light', 'Segoe UI', sans-serif;
   --radius-sm: 3px;
@@ -9666,7 +10181,7 @@ input, textarea {
   --aero-blur: blur(18px) saturate(1.6);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) * {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) * {
   scrollbar-color: var(--aero-scroll) transparent;
 }
 
@@ -9678,17 +10193,21 @@ input, textarea {
   --standard: #7ec8e3;
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .app {
+:root[data-theme='win7'] .roman-workspace {
+  --standard: #1565b3;
+}
+
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .app {
   background: var(--aero-backdrop);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(.app-header, .window-bar) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(.app-header, .window-bar) {
   border-bottom: 1px solid var(--aero-bar-edge);
   background: var(--aero-bar-sheen), var(--aero-bar);
   box-shadow: 0 1px 0 var(--aero-bar-shadow);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .app-name {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .app-name {
   color: var(--aero-wordmark);
   font-family: var(--font-serif);
   font-size: 22px;
@@ -9698,37 +10217,37 @@ input, textarea {
   text-shadow: var(--aero-wordmark-glow);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .command-rail {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .command-rail {
   border-right: 1px solid var(--aero-bar-edge);
   background: var(--aero-side);
   box-shadow: 1px 0 0 var(--aero-bar-shadow);
   backdrop-filter: var(--aero-blur);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .roman-workspace .sidebar-slot {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .roman-workspace .sidebar-slot {
   background: var(--aero-side);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .roman-workspace .project-bar {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .roman-workspace .project-bar {
   background: transparent;
 }
 
 /* With spaced windows the projects pane floats too, a glass pane like the others. */
-:root:is([data-theme='aero'], [data-theme='aero-dark']):not([data-windows='compact']) .roman-workspace .sidebar-slot {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']):not([data-windows='compact']) .roman-workspace .sidebar-slot {
   border: 1px solid var(--aero-glass-border);
   border-radius: 8px;
   box-shadow: var(--aero-glass-edge);
 }
 
 /* Glass panels. */
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(.workspace, .drawer, .dock) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(.workspace, .drawer, .dock) {
   border: 1px solid var(--aero-glass-border);
   border-radius: 8px;
   background: var(--aero-glass);
   box-shadow: var(--aero-glass-edge);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(.settings-page, .setup-screen, .new-task, .history-search, .lead-mode-confirm) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(.settings-page, .setup-screen, .new-task, .history-search, .lead-mode-confirm) {
   border-radius: 8px;
   background: var(--aero-glass-solid);
   box-shadow: var(--aero-glass-edge);
@@ -9736,27 +10255,27 @@ input, textarea {
 
 /* Settings and the first-run screen float over the same sky as the workspace, hill and all,
    in a glass pane as clear as the workspace's. */
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .setup-slot {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .setup-slot {
   background: var(--aero-backdrop);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .setup-slot > :is(.settings-page, .setup-screen) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .setup-slot > :is(.settings-page, .setup-screen) {
   margin: 8px;
   border: 1px solid var(--aero-glass-border);
   background: var(--aero-glass);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(.tab-bar, .inspector-heading, .drawer-tabs, .settings-head, .output-head) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(.tab-bar, .inspector-heading, .drawer-tabs, .settings-head, .output-head) {
   border-bottom: 1px solid var(--border);
   background: var(--aero-sheen);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(.workspace .tab-bar, .inspector-heading) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(.workspace .tab-bar, .inspector-heading) {
   border-radius: 7px 7px 0 0;
 }
 
 /* The taskbar: black glass in both. */
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .status-bar {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .status-bar {
   --text: #fff;
   --muted: #d3e2ef;
   --faint: #b8cad9;
@@ -9780,9 +10299,17 @@ input, textarea {
     rgba(2, 6, 12, 0.9);
 }
 
+/* Windows 7's taskbar: blue-tinted glass. */
+:root[data-theme='win7'] .status-bar {
+  border-top-color: rgba(255, 255, 255, 0.45);
+  background:
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.06) 50%, rgba(0, 0, 0, 0) 51%),
+    rgba(18, 46, 86, 0.86);
+}
+
 /* Buttons, quiet ones too, and the closed dropdowns (Vista's drop-down lists were buttons):
    the two-tone gloss, blue when pointed at, deeper blue when pressed or open. */
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(.btn, .select) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(.btn, .select) {
   border: 1px solid var(--aero-button-border);
   border-radius: 3px;
   background: var(--aero-button);
@@ -9790,13 +10317,13 @@ input, textarea {
   box-shadow: var(--aero-button-inner);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(.btn, .select):hover:not(:disabled) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(.btn, .select):hover:not(:disabled) {
   border-color: var(--aero-button-hover-border);
   background: var(--aero-button-hover);
   box-shadow: var(--aero-button-hover-glow);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(
   .btn:active:not(:disabled),
   .btn[aria-pressed='true'],
   .select[aria-expanded='true'],
@@ -9807,16 +10334,16 @@ input, textarea {
   box-shadow: inset 0 1px 2px rgba(0, 30, 60, 0.25);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .select .select-chevron {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .select .select-chevron {
   color: var(--aero-button-text);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .btn:disabled {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .btn:disabled {
   opacity: 0.55;
 }
 
 /* Primary buttons: the glossy orb. */
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(.btn.btn-primary, .btn.sidebar-new-task) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(.btn.btn-primary, .btn.sidebar-new-task) {
   border-color: var(--aero-orb-border);
   background: var(--aero-orb);
   color: #fff;
@@ -9824,30 +10351,30 @@ input, textarea {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 0 10px var(--aero-orb-glow);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(.btn.btn-primary, .btn.sidebar-new-task):hover:not(:disabled) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(.btn.btn-primary, .btn.sidebar-new-task):hover:not(:disabled) {
   border-color: var(--aero-orb-border);
   background: var(--aero-orb);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 0 16px var(--aero-orb-glow);
   filter: brightness(1.08);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea) {
   border-color: var(--aero-field-border);
   border-top-color: var(--aero-field-top);
   border-radius: 2px;
   background: var(--aero-field);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea):hover:not(:disabled) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea):hover:not(:disabled) {
   border-color: var(--aero-field-hover);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(input, textarea):focus {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(input, textarea):focus {
   border-color: var(--aero-field-focus);
 }
 
 /* Selection and hover in lists: Explorer's pill. */
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(
   .project-row.is-selected,
   .project-chat-row.is-selected,
   .project-worktree-row.is-selected,
@@ -9871,12 +10398,12 @@ input, textarea {
   box-shadow: inset 0 0 0 1px var(--aero-pick-inner);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .command-destination:hover:not(.is-active) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .command-destination:hover:not(.is-active) {
   border-color: var(--aero-hover-border);
   background: var(--aero-hover);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :is(.side-menu, .select-list, .workspace-layout-controls, .place-switch-menu) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :is(.side-menu, .select-list, .workspace-layout-controls, .place-switch-menu) {
   border: 1px solid var(--aero-menu-border);
   border-radius: 4px;
   background: var(--aero-menu);
@@ -9886,7 +10413,7 @@ input, textarea {
 
 /* Drop-down lists: Vista's menu, a pale gutter down the left behind the tick, a light sheen,
    and the blue pill on the option pointed at. */
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .select-list {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .select-list {
   padding: 2px;
   border-radius: 3px;
   background:
@@ -9896,7 +10423,7 @@ input, textarea {
   box-shadow: var(--aero-menu-shadow), inset 0 0 0 1px var(--aero-menu-inner);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .select-option {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .select-option {
   gap: 14px;
   min-height: 24px;
   padding-left: 7px;
@@ -9904,24 +10431,24 @@ input, textarea {
   border-radius: 3px;
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .select-option:hover:not([aria-disabled='true']) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .select-option:hover:not([aria-disabled='true']) {
   border-color: var(--aero-pick-border);
   background: var(--aero-pick);
   box-shadow: inset 0 0 0 1px var(--aero-pick-inner);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .select-mark {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .select-mark {
   color: var(--aero-focus);
   font-weight: 700;
 }
 
 /* Meters: a glossy bar. */
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .meter {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .meter {
   border: 1px solid var(--aero-track-border);
   background: var(--aero-track);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .meter-fill {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .meter-fill {
   background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.15) 50%, rgba(0, 0, 0, 0.06) 51%, rgba(255, 255, 255, 0.2) 100%);
 }
 
@@ -9929,7 +10456,7 @@ input, textarea {
   box-shadow: 0 0 6px rgba(126, 200, 227, 0.55);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) :focus-visible {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) :focus-visible {
   outline-color: var(--aero-focus);
 }
 
@@ -10008,7 +10535,7 @@ input, textarea {
 }
 
 /* Vista's caption buttons: a glass strip hanging from the top edge, a red close. */
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .window-controls {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .window-controls {
   align-self: flex-start;
   height: 21px;
   margin-right: 8px;
@@ -10019,7 +10546,7 @@ input, textarea {
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 6px rgba(255, 255, 255, 0.25);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .window-control {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .window-control {
   width: 27px;
   height: 100%;
   background: linear-gradient(to bottom, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.2) 49%, rgba(0, 0, 0, 0.12) 50%, rgba(255, 255, 255, 0.3) 100%);
@@ -10027,34 +10554,34 @@ input, textarea {
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .window-control + .window-control {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .window-control + .window-control {
   border-left: 1px solid rgba(0, 0, 0, 0.4);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .window-control :is(path, rect) {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .window-control :is(path, rect) {
   stroke-width: 1.6;
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .window-control:hover {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .window-control:hover {
   background: linear-gradient(to bottom, rgba(196, 238, 255, 0.85) 0%, rgba(94, 190, 240, 0.6) 49%, rgba(20, 120, 200, 0.6) 50%, rgba(110, 220, 255, 0.8) 100%);
   color: #fff;
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .window-control.is-close {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .window-control.is-close {
   width: 46px;
   background: linear-gradient(to bottom, #eba597 0%, #d85a43 49%, #c2341c 50%, #e0745a 100%);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .window-control.is-close:hover {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .window-control.is-close:hover {
   background: linear-gradient(to bottom, #ffc4b4 0%, #f0664a 49%, #d83a1e 50%, #ff8a60 100%);
   box-shadow: 0 0 10px rgba(255, 90, 50, 0.8);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .window-control:active {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .window-control:active {
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)) brightness(0.85);
 }
 
-:root:is([data-theme='aero'], [data-theme='aero-dark']) .window-bar {
+:root:is([data-theme='aero'], [data-theme='aero-dark'], [data-theme='win7']) .window-bar {
   height: 34px;
 }
 
@@ -10305,6 +10832,278 @@ input, textarea {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
+}
+
+/* ---- Screens: computer use, live ------------------------------------------------------ */
+
+.screens {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-10);
+  min-height: 0;
+}
+
+.screens-count {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.screens-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  justify-content: flex-end;
+}
+
+.screens-waiting {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--signal) 55%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--signal) 10%, var(--bg));
+  color: var(--text);
+  font-size: 12px;
+}
+
+.screens-list,
+.screens-focus {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.screens-back {
+  align-self: flex-start;
+}
+
+.screens-section {
+  margin: var(--space-8) 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.screens-empty .empty-state-guidance {
+  max-width: 36ch;
+}
+
+.screen-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--inset);
+}
+
+.screen-card.is-asking {
+  border-color: color-mix(in srgb, var(--signal) 70%, var(--border));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--signal) 35%, transparent);
+}
+
+.screen-card.is-driving {
+  border-color: var(--accent);
+}
+
+.screen-card.is-closed {
+  opacity: 0.82;
+}
+
+.screen-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.screen-heading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.screen-title {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screen-kind {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.screen-status,
+.screen-page {
+  margin: 0;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screen-status {
+  color: var(--text);
+}
+
+.screen-page {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.screen-ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--signal) 12%, var(--bg));
+}
+
+.screen-ask p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.screen-address {
+  display: flex;
+  gap: var(--space-6);
+}
+
+.screen-address input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.screen-view {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-height: 52vh;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #0b0c0e;
+  cursor: zoom-in;
+}
+
+.screen-card.is-large .screen-view {
+  max-height: none;
+  cursor: default;
+}
+
+.screen-card.is-closed .screen-view {
+  cursor: default;
+}
+
+.screen-view.is-live-input {
+  cursor: crosshair;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.screen-view.is-live-input:focus-visible {
+  outline-width: 3px;
+}
+
+.screen-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.screen-no-picture {
+  margin: 0;
+  padding: 24px;
+  color: color-mix(in srgb, white 70%, transparent);
+}
+
+.screen-driving-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.screen-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+
+.screen-error {
+  margin: 0;
+  font-size: 12px;
+}
+
+.job-computer {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.command-count.is-asking {
+  background: var(--signal);
+  color: #111;
+}
+
+.command-inbox {
+  gap: 6px;
+}
+
+.command-inbox .command-count {
+  position: static;
+}
+
+.settings-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.settings-code {
+  display: block;
+  max-width: 100%;
+  padding: 4px 6px;
+  overflow-x: auto;
+  border-radius: var(--radius-sm);
+  background: var(--deep);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: pre;
+  user-select: all;
 }
 
 /* Proof: what Legate found about a change, above its diff. */

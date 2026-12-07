@@ -4,6 +4,7 @@ mod adapter;
 mod claude;
 pub mod claude_history;
 mod codex;
+pub mod computer;
 mod cursor;
 pub mod cursor_history;
 mod edit_size;
@@ -40,7 +41,7 @@ pub use legate_core::{
 };
 pub use local::{LocalAdapter, LocalConfig};
 pub use memory::memory_status;
-pub use note::{LEGATE_NOTE, with_legate_note};
+pub use note::{LEAD_NOTE, LEGATE_NOTE, legate_note, with_legate_note};
 pub use plugins::{AgentPlugins, plugin_args};
 pub use versions::{
     TESTED_VERSIONS, TestedVersions, compare_to_tested, parse_cli_version, unknown_format_message,

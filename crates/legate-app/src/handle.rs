@@ -126,6 +126,80 @@ impl AppHandle {
             .await
     }
 
+    /// A job that works on a screen: Legate's browser, a virtual desktop, or your own desktop.
+    pub async fn submit_computer_job(
+        &self,
+        job_type: JobType,
+        prompt: impl Into<String>,
+        provider: Option<ProviderId>,
+        access: Option<JobAccess>,
+        computer: legate_core::ComputerUse,
+    ) -> Result<JobRecord, AppError> {
+        let prompt = prompt.into();
+        self.invoke(move |world| {
+            world.submit_computer_job(job_type, prompt, provider, access, computer)
+        })
+        .await
+    }
+
+    pub async fn list_screens(&self) -> Result<Vec<legate_core::ScreenInfo>, AppError> {
+        self.invoke(|world| world.list_screens()).await
+    }
+
+    pub async fn open_screen(
+        &self,
+        kind: legate_core::ScreenKind,
+        mode: Option<legate_core::ScreenMode>,
+        url: Option<String>,
+    ) -> Result<legate_core::ScreenInfo, AppError> {
+        self.invoke(move |world| world.open_screen(kind, mode, url))
+            .await
+    }
+
+    pub async fn close_screen(&self, id: impl Into<String>) -> Result<(), AppError> {
+        let id = id.into();
+        self.invoke(move |world| world.close_screen(id)).await
+    }
+
+    pub async fn dismiss_screen(&self, id: impl Into<String>) -> Result<(), AppError> {
+        let id = id.into();
+        self.invoke(move |world| world.dismiss_screen(id)).await
+    }
+
+    pub async fn take_over_screen(&self, id: impl Into<String>) -> Result<(), AppError> {
+        let id = id.into();
+        self.invoke(move |world| world.take_over_screen(id)).await
+    }
+
+    pub async fn hand_back_screen(&self, id: impl Into<String>) -> Result<(), AppError> {
+        let id = id.into();
+        self.invoke(move |world| world.hand_back_screen(id)).await
+    }
+
+    pub async fn set_screen_mode(
+        &self,
+        id: impl Into<String>,
+        mode: legate_core::ScreenMode,
+    ) -> Result<(), AppError> {
+        let id = id.into();
+        self.invoke(move |world| world.set_screen_mode(id, mode))
+            .await
+    }
+
+    pub async fn screen_input(
+        &self,
+        id: impl Into<String>,
+        input: legate_core::PersonInput,
+    ) -> Result<(), AppError> {
+        let id = id.into();
+        self.invoke(move |world| world.screen_input(id, input))
+            .await
+    }
+
+    pub async fn computer_status(&self) -> Result<Value, AppError> {
+        self.invoke(|world| world.computer_status()).await
+    }
+
     pub async fn list_jobs(&self) -> Result<Vec<JobRecord>, AppError> {
         self.invoke(|world| world.list_jobs()).await
     }

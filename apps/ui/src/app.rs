@@ -16,11 +16,12 @@ use crate::components::SearchDialog;
 use crate::components::{
     ChangesTab, CrabdForehead, CrabdLegs, CrabdShape, ErrorBoundary, FilesPanel, FlowView,
     GoalsPanel, HistoryPanel, JobsPanel, LeadChat, MenuEntry, NewTaskDialog, PlaceSwitch,
-    ProjectBar, Routines, SettingsPage, SetupScreen, SidebarMenu, SourceControlPanel, Star,
-    TabIcon, TerminalWindow, UsageMeter, WindowBar, WindowControls, Workers, drag_window,
+    ProjectBar, Routines, ScreensPanel, SettingsPage, SetupScreen, SidebarMenu, SourceControlPanel,
+    Star, TabIcon, TerminalWindow, UsageMeter, WindowBar, WindowControls, Workers, drag_window,
 };
 use crate::logic::agent_tabs::agent_jobs;
 use crate::logic::flow_events::FlowEvent;
+use crate::logic::inbox::{self, Target};
 use crate::logic::layout::{
     self, DockId, DrawerTab, LayoutFlags, LayoutShortcut, LayoutState, PaneLayoutId, PaneSizes,
     SizeKey, Viewport,
@@ -175,6 +176,25 @@ pub fn App() -> Element {
         .any(|message| message.status == LeadStatus::Streaming);
     let shows = store.prefs.read().usage_shows;
     let now = *store.now.read();
+    let inbox = inbox_items(store);
+    let inbox_keys: Vec<String> = inbox.iter().map(|item| item.key.clone()).collect();
+    use_effect(use_reactive((&inbox_keys,), move |(keys,)| {
+        let mut since = store.inbox_since;
+        let next = inbox::stamp(&since.peek(), &keys, js_sys::Date::now() as i64);
+        if *since.peek() != next {
+            since.set(next);
+        }
+    }));
+    let inbox_title =
+        std::iter::once("Ctrl+Shift+Space goes to the one waiting longest".to_string())
+            .chain(inbox.iter().map(|item| format!("\u{2022} {}", item.label)))
+            .collect::<Vec<_>>()
+            .join("\n");
+    let inbox_word = if inbox.len() == 1 {
+        "needs you"
+    } else {
+        "need you"
+    };
     let setup_open = *store.setup_open.read();
     let current_preset = layout_presets::preset_of(&layout.read());
     let drop_over = rail_drag().filter(|drag| drag.moved).map(|drag| drag.over);
@@ -217,7 +237,7 @@ pub fn App() -> Element {
                 section { class: "solo-panel", aria_label: "{DrawerTab::parse(&tab).map(|item| item.label()).unwrap_or(\"Panel\")}",
                     div { class: "drawer-page",
                         ErrorBoundary { class_name: None,
-                            TabBody { tab: tab.clone(), frame: state }
+                            TabBody { tab: tab.clone(), frame: state, solo: true }
                         }
                     }
                 }
@@ -255,6 +275,16 @@ pub fn App() -> Element {
                 }
                 if !setup_open {
                     div { class: "app-header-tools",
+                        if !inbox.is_empty() {
+                            button {
+                                class: "btn btn-quiet btn-compact command-inbox",
+                                r#type: "button",
+                                title: "{inbox_title}",
+                                onclick: move |_| jump_inbox(layout, store),
+                                span { class: "command-count is-asking", "{inbox.len()}" }
+                                span { "{inbox_word}" }
+                            }
+                        }
                         span { class: "command-status", "{running} active" }
                         details { class: "workspace-layout-menu",
                             summary { "Layout" }
@@ -382,6 +412,11 @@ pub fn App() -> Element {
                                         span { "{tab.label()}" }
                                         if tab == DrawerTab::Jobs && running + queued > 0 {
                                             span { class: "command-count", "{running + queued}" }
+                                        }
+                                        if tab == DrawerTab::Screens && crate::logic::screens::waiting_for_person(&store.screens.read()) > 0 {
+                                            span { class: "command-count is-asking", aria_label: "An agent is waiting for you", "!" }
+                                        } else if tab == DrawerTab::Screens && crate::logic::screens::open_count(&store.screens.read()) > 0 {
+                                            span { class: "command-count", "{crate::logic::screens::open_count(&store.screens.read())}" }
                                         }
                                         if tab == DrawerTab::Goals && !store.goals_waiting.read().is_empty() {
                                             span { class: "command-count", "{store.goals_waiting.read().len()}" }
@@ -524,6 +559,8 @@ pub fn App() -> Element {
                             }),
                             on_terminal: Callback::new(move |info: TerminalInfo| remember_terminal(store, info)),
                             agent_jobs: agents,
+                            inbox: inbox.len(),
+                            on_inbox: Some(Callback::new(move |_| jump_inbox(layout, store))),
                             focus_agent: None,
                             on_close_agent: Some(Callback::new(move |id: String| {
                                 closed_agents.with_mut(|list| {
@@ -686,6 +723,7 @@ pub fn App() -> Element {
                             theme::apply_theme(next, &mut WebStore, &mut WebRoot, &mut WebTarget);
                         }),
                         windows: windows(),
+                        remembered_themes: theme::remembered_themes(&WebStore),
                         on_windows: Callback::new(move |next: WindowSpacing| {
                             windows.set(next);
                             theme::apply_window_spacing(next, &mut WebStore, &mut WebRoot);
@@ -879,7 +917,12 @@ fn Pages(dock: DockId, frame: LayoutState, docks: layout::Docks) -> Element {
 }
 
 #[component]
-fn TabBody(tab: String, frame: LayoutState, #[props(default = true)] shown: bool) -> Element {
+fn TabBody(
+    tab: String,
+    frame: LayoutState,
+    #[props(default = true)] shown: bool,
+    #[props(default)] solo: bool,
+) -> Element {
     let mut store = state::use_store();
     let mut source_visit = use_signal(|| (false, 0u64));
     let jobs = store.jobs.read().clone();
@@ -917,7 +960,7 @@ fn TabBody(tab: String, frame: LayoutState, #[props(default = true)] shown: bool
     match tab.as_str() {
         "files" => rsx! {
             for project_path in [project_path] {
-                FilesPanel { key: "{project_path}", r#where: primary.clone(), label: files_label.clone() }
+                FilesPanel { key: "{project_path}", r#where: primary.clone(), label: files_label.clone(), inline: solo }
             }
         },
         "source" => {
@@ -995,6 +1038,13 @@ fn TabBody(tab: String, frame: LayoutState, #[props(default = true)] shown: bool
             on_select: Callback::new(move |id: Option<String>| store.selected_change.set(id)),
             on_open_here: Callback::new(move |(provider, id): (ProviderId, String)| {
                 open_terminal(store, provider.as_str().into(), Some(id), None);
+            }),
+        } },
+        "screens" => rsx! { ScreensPanel {
+            on_show_job: Callback::new(move |id: String| {
+                store.selected_job.set(Some(id.clone()));
+                store.show_job.set(Some((id, js_sys::Date::now() as i64)));
+                store.drawer_tab.set("jobs".into());
             }),
         } },
         "routines" => rsx! { Routines {
@@ -1416,6 +1466,53 @@ fn prune_selection(mut store: Store) {
         && store.editor_dirty.read().is_none()
     {
         store.primary.set(None);
+    }
+}
+
+/// Everything waiting on the person, for the header's inbox and Orbit's black hole.
+fn inbox_items(store: Store) -> Vec<inbox::Waiting> {
+    let unread = crate::components::unread_worktrees(store);
+    inbox::waiting(
+        &store.messages.read(),
+        &store.goals_waiting.read(),
+        &store.screens.read(),
+        &unread,
+    )
+}
+
+/// Goes to what has waited longest on the person.
+fn jump_inbox(layout: Signal<LayoutState>, mut store: Store) {
+    let items = inbox_items(store);
+    let Some(item) = inbox::oldest(&items, &store.inbox_since.peek()).cloned() else {
+        return;
+    };
+    match item.target {
+        Target::Lead => open_tab(layout, store, DrawerTab::Lead),
+        Target::Goals => open_tab(layout, store, DrawerTab::Goals),
+        Target::Screen(id) => {
+            store.focus_screen.set(Some(id));
+            open_tab(layout, store, DrawerTab::Screens);
+        }
+        Target::Worktree(id) => {
+            select_worktree(store, id.clone(), "only");
+            if *store.primary.peek() != id {
+                return;
+            }
+            // Bring up its terminal with the newest output.
+            let activity = store.activity.peek().clone();
+            let terminal = store
+                .terminals
+                .peek()
+                .iter()
+                .filter(|info| info.change == id)
+                .max_by_key(|info| activity.get(&info.id).copied().unwrap_or(0))
+                .map(|info| info.id.clone());
+            if let Some(terminal) = terminal {
+                store
+                    .place_terminal
+                    .set(Some((terminal, js_sys::Date::now() as i64)));
+            }
+        }
     }
 }
 
@@ -1991,6 +2088,23 @@ fn install_keys(
 
         // Capture this shortcut before an editor or terminal can consume it.
         let search_key = Closure::wrap(Box::new(move |event: web_sys::KeyboardEvent| {
+            if event.ctrl_key()
+                && event.shift_key()
+                && !event.alt_key()
+                && !event.meta_key()
+                && event.code() == "Space"
+                && query("terminal").is_none()
+                && query("panel").is_none()
+                && !search_open()
+                && !settings_open()
+                && !task_open()
+                && !*store.setup_open.peek()
+            {
+                event.prevent_default();
+                event.stop_propagation();
+                jump_inbox(layout, store);
+                return;
+            }
             if event.ctrl_key()
                 && event.shift_key()
                 && !event.alt_key()

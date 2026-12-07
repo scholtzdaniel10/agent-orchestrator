@@ -34,6 +34,11 @@ pub fn TabIcon(tab: DrawerTab) -> Element {
             line { x1: "2.5", y1: "12", x2: "4", y2: "12" }
             line { x1: "6", y1: "12", x2: "13.5", y2: "12" }
         }),
+        DrawerTab::Screens => glyph(rsx! {
+            rect { x: "2", y: "3", width: "12", height: "8" }
+            line { x1: "6", y1: "13.5", x2: "10", y2: "13.5" }
+            line { x1: "8", y1: "11", x2: "8", y2: "13.5" }
+        }),
         DrawerTab::Changes => glyph(rsx! {
             line { x1: "3.5", y1: "6", x2: "12.5", y2: "6" }
             line { x1: "8", y1: "2.5", x2: "8", y2: "6" }

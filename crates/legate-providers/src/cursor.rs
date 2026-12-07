@@ -21,7 +21,7 @@ use crate::edit_size::{
 };
 use crate::error::ProviderError;
 use crate::lenient::{self, Message};
-use crate::note::with_legate_note;
+use crate::note::{legate_note, with_legate_note};
 use crate::plugins::{AgentPlugins, plugin_args};
 use crate::process::{self, LineParser, VersionCache};
 use crate::step_state::{PendingStep, StepParseState};
@@ -190,10 +190,21 @@ impl CursorAdapter {
         if access == JobAccess::Full && opts.bridge.is_none() {
             args.push("--force".to_string());
         }
-        let cleanup = if access == JobAccess::Edit && opts.bridge.is_none() {
-            allow_edits(cwd)?
-        } else {
-            None
+        let screen = opts.computer.as_ref().filter(|_| opts.bridge.is_none());
+        let cleanup = match screen {
+            // A worker with a screen: its server and permission sit next to the edit ones.
+            Some(screen) => {
+                let (allow, deny): (&[&str], &[&str]) = if access == JobAccess::Edit {
+                    (&["Read(**)", "Write(**)"], &["Shell(*)"])
+                } else {
+                    (&[], &[])
+                };
+                let restore = crate::computer::cursor_files(cwd, screen, allow, deny)?;
+                args.push("--approve-mcps".to_string());
+                Some(Box::new(move || restore.restore()) as Box<dyn FnOnce() + Send>)
+            }
+            None if access == JobAccess::Edit && opts.bridge.is_none() => allow_edits(cwd)?,
+            None => None,
         };
         if let Some(bridge) = &opts.bridge {
             // The Lead keeps the person's own Cursor setup (global MCP servers and permissions)
@@ -228,10 +239,13 @@ impl CursorAdapter {
             &plugins.worker
         };
         args.extend(plugin_args(dirs));
+        let note = legate_note(opts.bridge.is_some());
         let prompt = if resume.is_some() {
             prompt.to_string()
+        } else if screen.is_some() {
+            format!("{note}\n\n{prompt}\n\n{}", crate::computer::NOTE)
         } else {
-            with_legate_note(prompt)
+            format!("{note}\n\n{prompt}")
         };
         Ok(process::SpawnSpec {
             bin: self.resolved_bin(),
