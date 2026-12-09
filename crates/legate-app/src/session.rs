@@ -77,10 +77,19 @@ pub(crate) struct Flight {
 #[derive(Clone)]
 pub(crate) struct ChangePush {
     events: broadcast::Sender<AppEvent>,
-    store: Rc<Store>,
-    root: PathBuf,
-    project: Rc<RefCell<String>>,
+    pub(crate) store: Rc<Store>,
+    pub(crate) root: PathBuf,
+    pub(crate) project: Rc<RefCell<String>>,
     tracker: Rc<RefCell<SetupTracker>>,
+    /// Changes whose proof is being built.
+    pub(crate) proving: Rc<RefCell<HashMap<String, crate::proof::Proving>>>,
+    /// Second-opinion jobs still running: job id to change id.
+    pub(crate) reviews: Rc<RefCell<HashMap<String, String>>>,
+    pub(crate) settings: Rc<RefCell<legate_core::Settings>>,
+    /// Provider order of the `review` rule.
+    pub(crate) review_order: Rc<Vec<ProviderId>>,
+    /// Set once the orchestrator exists; it is built after this push.
+    pub(crate) orch: Rc<std::cell::OnceCell<Rc<Orchestrator>>>,
 }
 
 impl ChangePush {
@@ -114,7 +123,7 @@ impl ChangePush {
             .collect::<Vec<_>>();
         let tracker = Rc::clone(&self.tracker);
         let trees_for_folder = Worktrees::new(&self.root);
-        merge_listed_changes(
+        let mut changes = merge_listed_changes(
             &listed,
             &ids,
             &names,
@@ -125,7 +134,25 @@ impl ChangePush {
                     .unwrap_or_default()
             },
             move |id| tracker.borrow().get(id),
-        )
+        );
+        for change in &mut changes {
+            let mut proof = crate::proof::stored_proof(&self.store, &change.id);
+            // Left running when Legate last quit, or stopped some other way.
+            if let Some(found) = proof.as_mut()
+                && found.checks_state == legate_core::ChecksState::Running
+                && !self.proving.borrow().contains_key(&change.id)
+            {
+                found.checks_state = legate_core::ChecksState::Stopped;
+            }
+            if let Some(review) = proof.as_mut().and_then(|found| found.review.as_mut())
+                && review.state == legate_core::ReviewState::Running
+                && !self.reviews.borrow().contains_key(&review.job_id)
+            {
+                review.state = legate_core::ReviewState::Failed;
+            }
+            change.proof = proof;
+        }
+        changes
     }
 }
 
@@ -521,6 +548,11 @@ async fn boot(
         root: worktrees_dir.clone(),
         project: Rc::clone(&project),
         tracker: Rc::clone(&setup_tracker),
+        proving: Rc::default(),
+        reviews: Rc::default(),
+        settings: Rc::clone(&settings),
+        review_order: Rc::new(rules.rules.review.clone()),
+        orch: Rc::default(),
     };
     let on_changes = change_push.clone();
     let orch = Orchestrator::new(OrchestratorOpts {
@@ -543,6 +575,7 @@ async fn boot(
     }));
     crate::screens::forward(&screens, events.clone());
     orch.init().await;
+    let _ = change_push.orch.set(Rc::clone(&orch));
 
     let jobs: Rc<dyn legate_lead::JobSink> = Rc::new(OrchJobs::new(Rc::clone(&orch)));
     let routine_store: Rc<dyn RoutineStore> = Rc::clone(&store) as Rc<dyn RoutineStore>;
@@ -706,8 +739,22 @@ async fn boot(
         if here {
             let _ = job_events.send(AppEvent::Job(job.clone()));
         }
+        if matches!(job.status, JobStatus::Done | JobStatus::Failed) {
+            job_push.finish_review(&job);
+        }
         if job.status == JobStatus::Done && here {
             job_routines.on_job_finished(&job);
+            if let Some(change) = job.change.clone()
+                && (matches!(job.access, Some(JobAccess::Edit | JobAccess::Full))
+                    || job.edit == Some(true))
+            {
+                job_push.prove(
+                    change,
+                    Some(job.id.clone()),
+                    Some(job.prompt.clone()),
+                    job.provider,
+                );
+            }
         }
         let plans = plan_list(&job_orch, &job_settings.borrow(), &job_store);
         let _ = job_events.send(AppEvent::Plans(plans));

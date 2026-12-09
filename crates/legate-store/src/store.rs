@@ -621,6 +621,64 @@ impl Store {
         )
     }
 
+    /// The checks Legate runs after an editing job. `None` when the person never set them, so
+    /// Legate can suggest some; an empty list means they turned checks off.
+    pub fn get_project_checks(&self, project: &str) -> Result<Option<Vec<String>>, StoreError> {
+        let raw: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT commands FROM project_checks WHERE project = ?1",
+                params![project],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(raw.map(|text| filter_commands(&text)))
+    }
+
+    pub fn set_project_checks(&self, project: &str, commands: &[String]) -> Result<(), StoreError> {
+        self.exec(
+            "INSERT INTO project_checks (project, commands) VALUES (?1, ?2)
+             ON CONFLICT(project) DO UPDATE SET commands = excluded.commands",
+            params![project, serde_json::to_string(commands)?],
+        )
+    }
+
+    /// The proof for a worktree change, as JSON.
+    pub fn get_proof(&self, change_id: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT data FROM proofs WHERE change_id = ?1",
+                params![change_id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn save_proof(
+        &self,
+        change_id: &str,
+        project: &str,
+        updated_at: i64,
+        data: &str,
+    ) -> Result<(), StoreError> {
+        self.exec(
+            "INSERT INTO proofs (change_id, project, updated_at, data) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(change_id) DO UPDATE SET
+               project = excluded.project,
+               updated_at = excluded.updated_at,
+               data = excluded.data",
+            params![change_id, project, updated_at, data],
+        )
+    }
+
+    pub fn delete_proof(&self, change_id: &str) -> Result<(), StoreError> {
+        self.exec(
+            "DELETE FROM proofs WHERE change_id = ?1",
+            params![change_id],
+        )
+    }
+
     /// Lowest position first.
     pub fn list_routines(&self, project: &str) -> Result<Vec<RoutineRow>, StoreError> {
         self.query_all(

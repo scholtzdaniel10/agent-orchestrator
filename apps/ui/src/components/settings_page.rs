@@ -254,6 +254,24 @@ pub fn SettingsPage(
                                     }
                                 }
                             }
+                            if id == "general" || needle_hits(&needle, "Second opinion", "review proof vendor codex claude cursor") {
+                                Row { label: "Second opinion".to_string(), help: "After an editing job, a plan from another vendor reads the change and reports problems. It spends that plan's allowance.".to_string(),
+                                    FieldSelect {
+                                        class: "settings-select".to_string(),
+                                        aria_label: "Second opinion".to_string(),
+                                        value: match prefs.second_opinion {
+                                            legate_core::SecondOpinionMode::Off => "off".to_string(),
+                                            legate_core::SecondOpinionMode::Ask => "ask".to_string(),
+                                            legate_core::SecondOpinionMode::Always => "always".to_string(),
+                                        },
+                                        options: vec![SelectOption::new("ask", "A button on the Proof card"), SelectOption::new("always", "Always"), SelectOption::new("off", "Off")],
+                                        on_change: Callback::new(move |value: String| {
+                                            let value = match value.as_str() { "off" => "off", "always" => "always", _ => "ask" };
+                                            save_pref(json!({ "secondOpinion": value }));
+                                        }),
+                                    }
+                                }
+                            }
                             if id == "general" || needle_hits(&needle, "Look", "theme dark light dolphin spreadsheet excel sheet") {
                                 Row { label: "Look".to_string(), help: "The window's style. Grouped ones have a Theme to pick.".to_string(),
                                     FieldSelect {

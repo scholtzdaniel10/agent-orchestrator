@@ -758,6 +758,46 @@ pub async fn get_project_setup(shell: State<'_, Shell>) -> Result<Vec<String>, S
 }
 
 #[tauri::command]
+pub async fn get_project_checks(
+    shell: State<'_, Shell>,
+) -> Result<legate_core::ProjectChecks, String> {
+    shell
+        .backend()?
+        .get_project_checks()
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn set_project_checks(
+    shell: State<'_, Shell>,
+    commands: Vec<String>,
+) -> Result<(), String> {
+    shell
+        .backend()?
+        .set_project_checks(commands)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn request_review(
+    shell: State<'_, Shell>,
+    id: String,
+) -> Result<legate_core::ProviderId, String> {
+    shell
+        .backend()?
+        .request_review(id)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn prove_change(shell: State<'_, Shell>, id: String) -> Result<(), String> {
+    shell.backend()?.prove_change(id).await.map_err(err_string)
+}
+
+#[tauri::command]
 pub async fn set_project_setup(
     shell: State<'_, Shell>,
     commands: Vec<String>,

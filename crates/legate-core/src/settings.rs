@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use crate::types::{
     CursorModels, DEFAULT_LOCAL_MODEL, DEFAULT_LOCAL_NUM_CTX, DEFAULT_LOCAL_URL, JobAccess,
     LOCAL_NUM_CTX_MAX, LOCAL_NUM_CTX_MIN, LargeChats, LeadMode, PROVIDERS, Prefs, ProviderId,
-    UsageShows, plan_of,
+    SecondOpinionMode, UsageShows, plan_of,
 };
 use crate::util::json_i64;
 
@@ -25,6 +25,7 @@ const PREF_KEYS: &[&str] = &[
     "leadMode",
     "cursorModels",
     "largeChats",
+    "secondOpinion",
     "computer",
     "usageCheck",
     "offPlans",
@@ -249,6 +250,11 @@ impl Settings {
                 LargeChats::Readonly
             } else {
                 LargeChats::Ask
+            },
+            second_opinion: match get("secondOpinion").and_then(Value::as_str) {
+                Some("off") => SecondOpinionMode::Off,
+                Some("always") => SecondOpinionMode::Always,
+                _ => SecondOpinionMode::Ask,
             },
             usage_check: flag_on(get("usageCheck")),
             off_plans: PROVIDERS
@@ -900,6 +906,7 @@ mod tests {
                 lead_mode: LeadMode::Manual,
                 cursor_models: CursorModels::Own,
                 large_chats: LargeChats::Ask,
+                second_opinion: SecondOpinionMode::Ask,
                 usage_check: true,
                 off_plans: Vec::new(),
                 local_url: DEFAULT_LOCAL_URL.to_string(),
@@ -913,7 +920,8 @@ mod tests {
             serde_json::to_string(&defaults).unwrap(),
             concat!(
                 r#"{"maxParallel":null,"terminalFontSize":13,"notify":true,"cloneDir":null,"#,
-                r#""uiScale":90,"usageShows":"left","leadMode":"manual","cursorModels":"own","largeChats":"ask","usageCheck":true,"#,
+                r#""uiScale":90,"usageShows":"left","leadMode":"manual","cursorModels":"own","largeChats":"ask","#,
+                r#""secondOpinion":"ask","usageCheck":true,"#,
                 r#""offPlans":[],"localUrl":"http://127.0.0.1:11434","localModel":"coder-agent","#,
                 r#""localSmallModel":null,"localNumCtx":65536,"computer":{"enabled":true,"#,
                 r#""defaultMode":"background","browser":"auto","keepSignIns":true,"#,

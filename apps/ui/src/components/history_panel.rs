@@ -132,7 +132,7 @@ fn locale_time(ms: i64) -> String {
         .unwrap_or_default()
 }
 
-fn copy_text(text: &str) {
+pub(crate) fn copy_text(text: &str) {
     let Some(win) = web_sys::window() else {
         return;
     };

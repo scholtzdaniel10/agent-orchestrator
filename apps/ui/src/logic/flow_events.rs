@@ -636,6 +636,7 @@ mod tests {
             deletions: 0,
             name: None,
             setup: None,
+            proof: None,
         }
     }
 

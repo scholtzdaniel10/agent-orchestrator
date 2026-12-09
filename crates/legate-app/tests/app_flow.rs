@@ -69,6 +69,18 @@ async fn chat(State(state): State<Arc<ChatState>>, body: Bytes) -> Json<Value> {
         state.held_request.notify_one();
         state.gate.notified().await;
     }
+    if text.contains("You are reviewing a change") {
+        let answer = json!({
+            "thought": "review",
+            "tool": "final_answer",
+            "args": {"answer": "Looks right.\nVERDICT: LGTM"}
+        });
+        return Json(json!({
+            "model": "coder-agent",
+            "message": {"role": "assistant", "content": answer.to_string()},
+            "done": true
+        }));
+    }
     let content = if writing {
         r#"{"thought":"write","tool":"write_file","args":{"path":"hello.txt","text":"hello from local\n"}}"#
     } else {
@@ -483,5 +495,187 @@ async fn project_terminal_listing_keeps_other_project_sessions_available_to_popo
             .iter()
             .any(|term| term.id == terminal.id)
     );
+    app.shutdown().await;
+}
+
+/// Asks for the change list until `done` accepts the change's proof.
+async fn wait_proof(
+    app: &AppHandle,
+    change_id: &str,
+    done: impl Fn(&legate_core::Proof) -> bool,
+) -> legate_core::Proof {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+    loop {
+        let changes = app.list_changes().await.expect("changes");
+        if let Some(proof) = changes
+            .into_iter()
+            .find(|item| item.id == change_id)
+            .and_then(|item| item.proof)
+            && done(&proof)
+        {
+            return proof;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "proof for {change_id} never finished"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_job_gets_a_proof_legate_ran_and_a_deleted_test_is_flagged() {
+    let server = serve(false).await;
+    let fixture = Fixture::new();
+    std::fs::create_dir_all(fixture.repo.join("tests")).unwrap();
+    std::fs::write(
+        fixture.repo.join("tests/greeting_test.rs"),
+        "#[test]\nfn hi() {}\n",
+    )
+    .unwrap();
+    git(&fixture.repo, &["add", "tests"]);
+    git(&fixture.repo, &["commit", "-m", "a test"]);
+    fixture.write_settings(&server.url);
+    let app = AppHandle::start(fixture.options()).await.expect("start");
+    // One check that passes and one that fails, both without a toolchain.
+    app.set_project_checks(vec![
+        "git --version".to_string(),
+        "git no-such-command".to_string(),
+    ])
+    .await
+    .expect("set checks");
+
+    let mut rx = app.subscribe();
+    let submitted = app
+        .submit_job(
+            JobType::Debugging,
+            "Write hello.txt",
+            None,
+            Some(JobAccess::Edit),
+            None,
+        )
+        .await
+        .expect("submit");
+    let finished = wait_done(&mut rx, &submitted.id).await;
+    assert_eq!(finished.status, JobStatus::Done, "{:?}", finished.error);
+    let change_id = finished.change.clone().expect("job change id");
+
+    let proof = wait_proof(&app, &change_id, |proof| {
+        proof.checks_state == legate_core::ChecksState::Done
+    })
+    .await;
+    assert_eq!(proof.request, "Write hello.txt");
+    assert_eq!(proof.job_id.as_deref(), Some(submitted.id.as_str()));
+    assert_eq!(proof.checks.len(), 2);
+    assert!(proof.checks[0].passed(), "{:?}", proof.checks[0]);
+    assert!(!proof.checks[1].passed(), "{:?}", proof.checks[1]);
+    assert!(!proof.checks_passed());
+    assert!(!proof.guard.flagged(), "{:?}", proof.guard);
+
+    // Plant what a reward-hacking agent does: delete the test, then ask for the proof again.
+    let folder = PathBuf::from(&proof_folder(&app, &change_id).await);
+    std::fs::remove_file(folder.join("tests/greeting_test.rs")).unwrap();
+    app.prove_change(change_id.clone()).await.expect("prove");
+    let proof = wait_proof(&app, &change_id, |proof| {
+        proof.checks_state == legate_core::ChecksState::Done && proof.guard.flagged()
+    })
+    .await;
+    assert_eq!(proof.guard.deleted, vec!["tests/greeting_test.rs"]);
+    assert_eq!(
+        proof.request, "Write hello.txt",
+        "a rebuild keeps the request"
+    );
+    assert!(proof.markdown().contains("1 test file deleted"));
+
+    let merged = app.merge_change(&change_id).await.expect("merge");
+    assert!(merged.ok, "{}", merged.message);
+    let gone = app.list_changes().await.expect("changes");
+    assert!(gone.iter().all(|item| item.id != change_id));
+
+    app.shutdown().await;
+}
+
+async fn proof_folder(app: &AppHandle, change_id: &str) -> String {
+    app.list_changes()
+        .await
+        .expect("changes")
+        .into_iter()
+        .find(|item| item.id == change_id)
+        .map(|item| item.path)
+        .expect("change listed")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_opinion_comes_from_another_vendor_read_only() {
+    let server = serve(false).await;
+    let fixture = Fixture::new();
+    fixture.write_settings(&server.url);
+    let app = AppHandle::start(fixture.options()).await.expect("start");
+
+    let mut rx = app.subscribe();
+    let submitted = app
+        .submit_job(
+            JobType::Debugging,
+            "Write hello.txt",
+            None,
+            Some(JobAccess::Edit),
+            None,
+        )
+        .await
+        .expect("submit");
+    let finished = wait_done(&mut rx, &submitted.id).await;
+    assert_eq!(finished.status, JobStatus::Done, "{:?}", finished.error);
+    let change_id = finished.change.clone().expect("job change id");
+    let proof = wait_proof(&app, &change_id, |proof| {
+        proof.checks_state != legate_core::ChecksState::Running
+    })
+    .await;
+    assert_eq!(proof.writer, Some(ProviderId::Local));
+
+    // Local wrote it and Local is the only plan signed in: no other vendor to ask.
+    let refused = app.request_review(change_id.clone()).await;
+    assert!(
+        refused
+            .as_ref()
+            .is_err_and(|err| err.to_string().contains("another vendor")),
+        "{refused:?}"
+    );
+
+    // Say Claude wrote it; now Local is another vendor and reviews it.
+    let db = rusqlite::Connection::open(fixture.data.join("orchestrator.sqlite")).unwrap();
+    let mut stored = proof.clone();
+    stored.writer = Some(ProviderId::Claude);
+    db.execute(
+        "UPDATE proofs SET data = ?1 WHERE change_id = ?2",
+        rusqlite::params![serde_json::to_string(&stored).unwrap(), change_id],
+    )
+    .unwrap();
+    drop(db);
+    let reviewer = app.request_review(change_id.clone()).await.expect("review");
+    assert_eq!(reviewer, ProviderId::Local);
+
+    let proof = wait_proof(&app, &change_id, |proof| {
+        proof
+            .review
+            .as_ref()
+            .is_some_and(|review| review.state != legate_core::ReviewState::Running)
+    })
+    .await;
+    let review = proof.review.clone().expect("review");
+    assert_eq!(review.state, legate_core::ReviewState::Done, "{review:?}");
+    assert!(review.lgtm, "{review:?}");
+    assert_eq!(review.text, "Looks right.");
+    assert!(!proof.review_outdated());
+    assert!(proof.markdown().contains("Local found nothing to fix"));
+
+    let jobs = app.list_jobs().await.expect("jobs");
+    let job = jobs
+        .iter()
+        .find(|job| job.id == review.job_id)
+        .expect("review job listed");
+    assert_eq!(job.job_type, JobType::Review);
+    assert_eq!(job.access, Some(JobAccess::Read));
+    assert_eq!(job.change, None, "a review never gets a worktree");
+
     app.shutdown().await;
 }
