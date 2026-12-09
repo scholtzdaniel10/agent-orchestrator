@@ -6,7 +6,7 @@ use std::rc::{Rc, Weak};
 use std::time::Instant;
 
 use legate_core::{
-    ApprovalStatus, JobAccess, JobRecord, JobStatus, LeadApproval, LeadChat, LeadMessage,
+    ApprovalStatus, Coupling, JobAccess, JobRecord, JobStatus, LeadApproval, LeadChat, LeadMessage,
     LeadMessageKind, LeadMode, LeadProposal, LeadRole, LeadStatus, ProposalStatus, ProposedJob,
     ProviderId, RouterRules, RunOptions, needs_usage_credits, plan_of,
 };
@@ -15,7 +15,7 @@ use legate_store::{ChatRow, NewWindow, RunOutcome, RunRow, Store};
 use tokio::sync::watch;
 
 use crate::error::LeadError;
-use crate::ports::{BridgeSource, EmptyJobs, JobRequest, JobSink, LeadAdapter};
+use crate::ports::{BridgeSource, EmptyJobs, JobRequest, JobSink, LeadAdapter, PlanCheck};
 use crate::prompts::LEAD_INSTRUCTIONS;
 use crate::routines::chat_plan;
 use crate::text::{fresh_id, tail_chars};
@@ -37,6 +37,7 @@ pub struct LeadOpts {
     pub prefer: Option<Rc<dyn Fn() -> Option<ProviderId>>>,
     pub now: Option<Rc<dyn Fn() -> i64>>,
     pub model_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
+    pub plan_check: Option<Rc<dyn PlanCheck>>,
 }
 
 struct Pending {
@@ -104,6 +105,7 @@ pub struct Lead {
     prefer: Option<Rc<dyn Fn() -> Option<ProviderId>>>,
     now: Rc<dyn Fn() -> i64>,
     model_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
+    plan_check: Option<Rc<dyn PlanCheck>>,
     availability: Rc<Availability>,
     jobs: std::cell::RefCell<Rc<dyn JobSink>>,
     unsub: std::cell::RefCell<Option<Box<dyn FnOnce()>>>,
@@ -135,6 +137,7 @@ impl Lead {
                 .now
                 .unwrap_or_else(|| Rc::new(crate::goals::system_now)),
             model_for: opts.model_for,
+            plan_check: opts.plan_check,
             availability,
             jobs: std::cell::RefCell::new(Rc::new(EmptyJobs)),
             unsub: std::cell::RefCell::new(None),
@@ -184,6 +187,7 @@ impl Lead {
                 prefer: self.prefer.clone(),
                 now: Some(self.now.clone()),
                 model_for: self.model_for.clone(),
+                plan_check: self.plan_check.clone(),
             },
             self.availability.clone(),
         )
@@ -1772,8 +1776,19 @@ impl Lead {
             proposal: None,
             extra: Default::default(),
         };
+        lead.extra
+            .insert(LeadMessage::REPORT_FOR.into(), source_id.into());
         let lead_id = lead.id.clone();
-        let prompt = build_report(&jobs, self.availability.run_mode.get() == LeadMode::Legit);
+        let left = left_changes(&jobs);
+        let coupling = match &self.plan_check {
+            Some(check) if left.len() > 1 => Some(check.coupling(&(self.project)(), &left).await),
+            _ => None,
+        };
+        let prompt = build_report(
+            &jobs,
+            self.availability.run_mode.get() == LeadMode::Legit,
+            coupling.as_ref(),
+        );
         if self.load_chat(chat_id, false).is_err()
             || self
                 .message(source_id)
@@ -2024,7 +2039,76 @@ fn chat_title(text: &str) -> String {
     trimmed.chars().take(60).collect()
 }
 
-fn build_report(jobs: &[JobRecord], legit: bool) -> String {
+/// The worktrees these jobs left waiting for review, in order.
+fn left_changes(jobs: &[JobRecord]) -> Vec<String> {
+    let mut left: Vec<String> = Vec::new();
+    for job in jobs {
+        if job.edit == Some(true)
+            && let Some(change) = &job.change
+            && !left.contains(change)
+        {
+            left.push(change.clone());
+        }
+    }
+    left
+}
+
+/// A worktree as the person knows it: its job's title, with the id.
+fn change_name(jobs: &[JobRecord], id: &str) -> String {
+    jobs.iter()
+        .find(|job| job.change.as_deref() == Some(id))
+        .and_then(|job| job.title.clone())
+        .map(|title| format!("\"{title}\" ({id})"))
+        .unwrap_or_else(|| id.to_string())
+}
+
+/// Asks for one briefing when a plan left several worktrees, with what links them.
+fn plan_review_lines(jobs: &[JobRecord], coupling: Option<&Coupling>) -> Vec<String> {
+    let left = left_changes(jobs);
+    if left.len() < 2 {
+        return Vec::new();
+    }
+    let mut lines = vec![format!(
+        "{} worktrees wait for review. The person reviews them together in Plan review, with your report as the briefing: say what changed in each, how they connect, and what to check first.",
+        left.len()
+    )];
+    let Some(coupling) = coupling else {
+        lines.push(String::new());
+        return lines;
+    };
+    let names = |ids: &[String]| {
+        ids.iter()
+            .map(|id| change_name(jobs, id))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    if !coupling.shared.is_empty() {
+        lines.push("Files more than one worktree changes:".to_string());
+        for file in &coupling.shared {
+            lines.push(format!("- {}: {}", file.path, names(&file.changes)));
+        }
+    }
+    if !coupling.conflicts.is_empty() {
+        lines.push(
+            "These conflict, so they cannot both be merged as they are. Say which to merge first and what has to be redone:"
+                .to_string(),
+        );
+        for conflict in &coupling.conflicts {
+            lines.push(format!(
+                "- {}: {}",
+                names(&[conflict.first.clone(), conflict.second.clone()]).replace(", ", " and "),
+                conflict.files.join(", ")
+            ));
+        }
+    }
+    if coupling.is_empty() {
+        lines.push("No file is changed by more than one of them.".to_string());
+    }
+    lines.push(String::new());
+    lines
+}
+
+fn build_report(jobs: &[JobRecord], legit: bool, coupling: Option<&Coupling>) -> String {
     let mut lines = vec![
         if legit {
             "Worker jobs from an earlier turn have finished. LEG IT! is still on: this is not the moment to report unless the work is done."
@@ -2061,6 +2145,7 @@ fn build_report(jobs: &[JobRecord], legit: bool) -> String {
         }
         lines.push(String::new());
     }
+    lines.extend(plan_review_lines(jobs, coupling));
     lines.push(if legit {
         "If the check passed and nothing is left, give your one final report. Otherwise fix it yourself or propose the next plan now, and reply with exactly \"Working.\""
     } else {

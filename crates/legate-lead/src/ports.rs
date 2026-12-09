@@ -9,10 +9,18 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use legate_core::{AgentEvent, BridgeInfo, JobAccess, JobRecord, JobType, ProviderId, RunOptions};
+use legate_core::{
+    AgentEvent, BridgeInfo, Coupling, JobAccess, JobRecord, JobType, ProviderId, RunOptions,
+};
 use legate_providers::{LimitError, ProcessExit, ProviderAdapter, RunHandle};
 
 use crate::error::LeadError;
+
+/// Tells how the worktrees one plan left behind touch each other, for the Lead's report.
+#[async_trait(?Send)]
+pub trait PlanCheck {
+    async fn coupling(&self, project: &str, changes: &[String]) -> Coupling;
+}
 
 /// One headless CLI session the lead (or a goal planner) can read.
 #[async_trait]

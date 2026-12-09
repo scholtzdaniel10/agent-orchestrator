@@ -7,6 +7,7 @@ use crate::api;
 use crate::app::ResizeHandle;
 use crate::components::agent_pane::AgentPane;
 use crate::components::files_panel::FilePreview;
+use crate::components::plan_review::PlanReview;
 use crate::components::review_pane::ReviewPane;
 use crate::components::terminal_pane::{PanePlacement, TerminalPane};
 use crate::components::terminal_tabs::{AgentTab, AgentTabs, FileTab, ReviewTab, TerminalTabs};
@@ -73,6 +74,8 @@ pub fn Workers(
     let mut store = use_store();
     let mut file_on = use_signal(|| false);
     let mut seen_file = use_signal(|| None::<i64>);
+    let mut plan_on = use_signal(|| false);
+    let mut seen_plan = use_signal(|| None::<i64>);
     let mut seen_agent = use_signal(|| None::<i64>);
     let mut stage_size = use_signal(|| (0.0, 0.0));
     let current_selection_key = selected_worktrees
@@ -97,6 +100,8 @@ pub fn Workers(
         reviewing.set(None);
         file_on.set(false);
         store.open_file.set(None);
+        plan_on.set(false);
+        store.open_plan.set(None);
     }
     let pane_project = project.clone();
     use_effect(move || {
@@ -110,6 +115,7 @@ pub fn Workers(
         viewing.set(Some(id));
         reviewing.set(None);
         file_on.set(false);
+        plan_on.set(false);
     }
     let open_file = store.open_file.read().clone();
     if let Some(file) = open_file.as_ref()
@@ -119,8 +125,20 @@ pub fn Workers(
         file_on.set(true);
         viewing.set(None);
         reviewing.set(None);
+        plan_on.set(false);
     }
     let file_view = open_file.clone().filter(|_| file_on());
+    let open_plan = store.open_plan.read().clone();
+    if let Some((_, nonce)) = open_plan.as_ref()
+        && seen_plan() != Some(*nonce)
+    {
+        seen_plan.set(Some(*nonce));
+        plan_on.set(true);
+        file_on.set(false);
+        viewing.set(None);
+        reviewing.set(None);
+    }
+    let plan_view = open_plan.map(|(id, _)| id).filter(|_| plan_on());
     if let Some((id, nonce)) = place_terminal.clone()
         && seen_place() != Some(nonce)
     {
@@ -138,6 +156,7 @@ pub fn Workers(
         viewing.set(None);
         reviewing.set(None);
         file_on.set(false);
+        plan_on.set(false);
         focus_id.set(Some(id));
         focus_tick.set(focus_tick() + 1);
     }
@@ -208,8 +227,11 @@ pub fn Workers(
         && review_change
             .as_ref()
             .is_some_and(|change| reviewing.read().as_ref() == Some(&change.id));
-    let stage_shown =
-        !reviewing_on && agent_view.is_none() && file_view.is_none() && !visible.is_empty();
+    let stage_shown = !reviewing_on
+        && agent_view.is_none()
+        && file_view.is_none()
+        && plan_view.is_none()
+        && !visible.is_empty();
     // Fit after the browser has applied the new terminal grid tracks.
     use_effect(use_reactive(
         (&cols, &rows, &stage_shown),
@@ -250,6 +272,7 @@ pub fn Workers(
                 on_select: Callback::new(move |(id, source): (String, String)| {
                     viewing.set(None);
                     file_on.set(false);
+                    plan_on.set(false);
                     let next = assign_tab_to_pane(&slots.read(), focused(), &id);
                     slots.set(next);
                     if source == "click" {
@@ -297,6 +320,7 @@ pub fn Workers(
                         on_toggle: Callback::new(move |_| {
                             viewing.set(None);
                             file_on.set(false);
+                            plan_on.set(false);
                             let current = reviewing.read().clone();
                             reviewing.set(if current.as_deref() == Some(review_id.as_str()) {
                                 None
@@ -321,6 +345,7 @@ pub fn Workers(
                         on_select: Callback::new(move |id: String| {
                             reviewing.set(None);
                             file_on.set(false);
+                            plan_on.set(false);
                             let current = viewing.read().clone();
                             viewing.set(if current.as_deref() == Some(id.as_str()) { None } else { Some(id) });
                         }),
@@ -341,6 +366,7 @@ pub fn Workers(
                     on_select: Callback::new(move |_| {
                         viewing.set(None);
                         reviewing.set(None);
+                        plan_on.set(false);
                         file_on.set(!file_on());
                     }),
                     on_close: Callback::new(move |_| close_file(store, file_on)),
@@ -352,7 +378,7 @@ pub fn Workers(
                 p { class: "hint", "Opening terminal…" }
             }
             div {
-                class: if reviewing_on || agent_view.is_some() || file_view.is_some() { "workers-stage is-hidden" } else { "workers-stage" },
+                class: if reviewing_on || agent_view.is_some() || file_view.is_some() || plan_view.is_some() { "workers-stage is-hidden" } else { "workers-stage" },
                 if visible.is_empty() {
                     div { class: "workspace-empty",
                         AsciiField { backdrop: false, inbox: inbox }
@@ -527,6 +553,15 @@ pub fn Workers(
                             path: item.path.clone(),
                             on_close: Some(Callback::new(move |_| close_file(store, file_on))),
                         }
+                    }
+                }
+            }
+            if let Some(plan) = plan_view.clone() {
+                for item in [plan] {
+                    PlanReview {
+                        key: "{item}",
+                        plan: item.clone(),
+                        on_close: Callback::new(move |_| plan_on.set(false)),
                     }
                 }
             }

@@ -6657,6 +6657,11 @@ label,
   background: var(--deep);
 }
 
+/* The rule above comes after .btn-primary, so give primary buttons their fill back. */
+.btn-primary {
+  background: var(--accent);
+}
+
 .tab,
 .terminal-pane-title,
 .terminal-window-title {
@@ -8178,6 +8183,67 @@ label,
 
 .file-pane .files-editor-host {
   font-size: 13px;
+}
+
+/* Plan review: one Lead plan's worktrees side by side, with what links them */
+.plan-review {
+  margin: 0 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--deep);
+}
+
+.plan-review-summary {
+  margin: 0;
+  color: var(--muted);
+}
+
+.plan-review-part {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+  padding-top: var(--space-10);
+  border-top: 1px solid var(--border);
+}
+
+.plan-change-actions {
+  display: flex;
+  gap: var(--space-8);
+  margin-left: auto;
+}
+
+.plan-links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-link.is-conflict {
+  color: var(--bad);
+}
+
+.plan-flag {
+  flex: none;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.plan-flag.is-conflict {
+  color: var(--bad);
+}
+
+.lead-review-plan {
+  align-self: flex-start;
+  margin-top: var(--space-8);
 }
 
 .agent-pane {

@@ -5,6 +5,7 @@
 
 pub mod api;
 pub mod computer;
+pub mod coupling;
 pub mod ids;
 pub mod images;
 pub mod job;
@@ -24,6 +25,7 @@ pub use computer::{
     ComputerPrefs, ComputerUse, MAX_SCREENS_LIMIT, PersonInput, ScreenDriver, ScreenInfo,
     ScreenKind, ScreenMode, ScreenState,
 };
+pub use coupling::{Conflict, Coupling, SharedFile};
 pub use ids::{IdHit, IdItem, resolve_id};
 pub use job::{JobRecord, JobStatus, JobStep, JobStepStatus};
 pub use paths::{EnvVars, Platform, data_dir, legacy_data_dir, resolve_project};

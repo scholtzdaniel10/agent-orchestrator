@@ -676,3 +676,50 @@ fn status_counts_one_record_per_change_including_a_rename() {
     );
     assert_eq!(renamed.dirty, 1);
 }
+
+#[tokio::test]
+async fn coupling_finds_shared_files_and_real_conflicts_between_worktrees() {
+    let (temp, project, wt) = crate::test_support::temp_project();
+    let _keep = temp;
+    let lines = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n";
+    fs::write(project.join("notes.txt"), lines).unwrap();
+    git_ok(&project, &["commit", "-am", "longer"]);
+    let trees = Worktrees::new(&wt);
+    let mut made = Vec::new();
+    for id in [
+        "aaaa1111-0000-0000-0000-000000000000",
+        "bbbb2222-0000-0000-0000-000000000000",
+        "cccc3333-0000-0000-0000-000000000000",
+    ] {
+        made.push(trees.create(&project, id, None).await.unwrap());
+    }
+    // a and b change the same line; c changes a line far from it, and a file of its own.
+    fs::write(made[0].path.join("notes.txt"), lines.replace("one", "ONE")).unwrap();
+    fs::write(made[1].path.join("notes.txt"), lines.replace("one", "uno")).unwrap();
+    fs::write(
+        made[2].path.join("notes.txt"),
+        lines.replace("eight", "EIGHT"),
+    )
+    .unwrap();
+    fs::write(made[2].path.join("own.txt"), "mine\n").unwrap();
+    let mut ids: Vec<String> = made.iter().map(|tree| tree.id.clone()).collect();
+    ids.push("deadbeef".into());
+
+    let coupling = trees.coupling(&project, &ids).await;
+
+    assert_eq!(
+        coupling.shared,
+        [legate_core::SharedFile {
+            path: "notes.txt".into(),
+            changes: ids[..3].to_vec(),
+        }]
+    );
+    assert_eq!(
+        coupling.conflicts,
+        [legate_core::Conflict {
+            first: ids[0].clone(),
+            second: ids[1].clone(),
+            files: vec!["notes.txt".into()],
+        }]
+    );
+}

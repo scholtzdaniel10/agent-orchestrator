@@ -86,6 +86,7 @@ fn main() -> anyhow::Result<()> {
             commands::skills_reload,
             commands::list_changes,
             commands::change_diff,
+            commands::plan_coupling,
             commands::merge_change,
             commands::discard_change,
             commands::create_worktree,

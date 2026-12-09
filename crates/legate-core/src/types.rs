@@ -469,6 +469,13 @@ pub struct LeadApproval {
 impl LeadMessage {
     /// Key in [`LeadMessage::extra`] holding the turn's [`LeadApproval`]s.
     pub const APPROVALS: &'static str = "approvals";
+    /// Key in [`LeadMessage::extra`] naming the message whose jobs a report is about.
+    pub const REPORT_FOR: &'static str = "reportFor";
+
+    /// The message whose jobs this report is about.
+    pub fn report_for(&self) -> Option<&str> {
+        self.extra.get(Self::REPORT_FOR).and_then(Value::as_str)
+    }
 
     pub fn approvals(&self) -> Vec<LeadApproval> {
         self.extra

@@ -585,6 +585,7 @@ fn open_lead(lanes: &[Lane], store: &Rc<Store>, env: LeadEnv) -> Rc<Lead> {
         prefer: env.prefer,
         now: env.now,
         model_for: env.model_for,
+        plan_check: None,
     })
 }
 
@@ -2871,4 +2872,54 @@ fn a_dismissed_plan_never_runs() {
         })
         .await;
     });
+}
+
+fn edit_job(id: &str, change: &str, title: &str) -> JobRecord {
+    let mut job: JobRecord = serde_json::from_value(serde_json::json!({
+        "id": id,
+        "type": "debugging",
+        "prompt": "fix it",
+        "status": "done",
+    }))
+    .unwrap();
+    job.edit = Some(true);
+    job.change = Some(change.into());
+    job.title = Some(title.into());
+    job
+}
+
+#[test]
+fn a_plan_that_left_several_worktrees_asks_for_one_briefing_with_what_links_them() {
+    let jobs = [
+        edit_job("j1", "aaaa1111", "Fix login"),
+        edit_job("j2", "bbbb2222", "Add OAuth"),
+    ];
+    assert_eq!(super::left_changes(&jobs), ["aaaa1111", "bbbb2222"]);
+    let coupling = legate_core::Coupling {
+        shared: vec![legate_core::SharedFile {
+            path: "src/auth.rs".into(),
+            changes: vec!["aaaa1111".into(), "bbbb2222".into()],
+        }],
+        conflicts: vec![legate_core::Conflict {
+            first: "aaaa1111".into(),
+            second: "bbbb2222".into(),
+            files: vec!["src/auth.rs".into()],
+        }],
+    };
+
+    let prompt = super::build_report(&jobs, false, Some(&coupling));
+
+    assert!(prompt.contains("2 worktrees wait for review."));
+    assert!(prompt.contains("- src/auth.rs: \"Fix login\" (aaaa1111), \"Add OAuth\" (bbbb2222)"));
+    assert!(
+        prompt.contains("- \"Fix login\" (aaaa1111) and \"Add OAuth\" (bbbb2222): src/auth.rs")
+    );
+    assert!(prompt.ends_with("Summarize for the user; keep it short."));
+}
+
+#[test]
+fn one_worktree_gets_the_plain_report() {
+    let prompt = super::build_report(&[edit_job("j1", "aaaa1111", "Fix login")], false, None);
+    assert!(!prompt.contains("Plan review"));
+    assert!(prompt.contains("This job left a change waiting for review."));
 }

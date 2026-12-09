@@ -1,9 +1,11 @@
 //! Job worktrees: `orch/<id>` branches under one root folder.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use futures::future::join_all;
-use legate_core::{ChangeSet, ChangedFile, ProjectInfo};
+use legate_core::coupling::{overlapping_pairs, shared_files};
+use legate_core::{ChangeSet, ChangedFile, Conflict, Coupling, ProjectInfo};
 
 use crate::cmd::{self, RawOut, strings};
 use crate::error::GitError;
@@ -305,6 +307,64 @@ impl Worktrees {
         let base = base?;
         let text = git_ok(&strings(&["diff", "--cached", &base]), &located.path).await?;
         Ok(cap_diff(&text))
+    }
+
+    /// How the worktrees `ids` touch each other: files several of them change, and pairs whose
+    /// changes conflict. Worktrees that are gone are left out.
+    pub async fn coupling(&self, project: &Path, ids: &[String]) -> Coupling {
+        let listed = self.list(project).await;
+        let changes: Vec<ChangeSet> = ids
+            .iter()
+            .filter_map(|id| listed.iter().find(|change| &change.id == id).cloned())
+            .collect();
+        let shared = shared_files(&changes);
+        let pairs = overlapping_pairs(&changes);
+        let mut involved: Vec<usize> = pairs.iter().flat_map(|&(i, j)| [i, j]).collect();
+        involved.sort_unstable();
+        involved.dedup();
+        let mut trees: HashMap<usize, Option<(String, String)>> = HashMap::new();
+        for index in involved {
+            let found = self.index_tree(project, &changes[index].id).await.ok();
+            trees.insert(index, found);
+        }
+        let mut conflicts = Vec::new();
+        for (i, j) in pairs {
+            let (Some(Some((first, base))), Some(Some((second, other_base)))) =
+                (trees.get(&i), trees.get(&j))
+            else {
+                continue;
+            };
+            // ponytail: worktrees started from different commits are not checked against each
+            // other (their shared files still show); compare against a common base if it matters.
+            if base != other_base {
+                continue;
+            }
+            if let Some(files) = conflicting_files(project, base, first, second).await
+                && !files.is_empty()
+            {
+                conflicts.push(Conflict {
+                    first: changes[i].id.clone(),
+                    second: changes[j].id.clone(),
+                    files,
+                });
+            }
+        }
+        Coupling { shared, conflicts }
+    }
+
+    /// The tree of everything in the worktree now, and the tree it started from.
+    async fn index_tree(&self, project: &Path, id: &str) -> Result<(String, String), GitError> {
+        let located = self.locate(id)?;
+        self.assert_worktree(&located).await?;
+        git_ok(&strings(&["add", "-A"]), &located.path).await?;
+        let tree = git_ok(&strings(&["write-tree"]), &located.path).await?;
+        let base = self.merge_base(project, &located.branch).await?;
+        let base_tree = git_ok(
+            &strings(&["rev-parse", &format!("{base}^{{tree}}")]),
+            project,
+        )
+        .await?;
+        Ok((tree.trim().to_string(), base_tree.trim().to_string()))
     }
 
     pub async fn merge(&self, project: &Path, id: &str) -> Result<MergeOutcome, GitError> {
@@ -804,6 +864,39 @@ fn unique_temp(prefix: &str) -> String {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     format!("{prefix}{n}")
+}
+
+/// The files where `first` and `second`, both made from `base`, conflict; `None` if git could
+/// not tell.
+async fn conflicting_files(
+    project: &Path,
+    base: &str,
+    first: &str,
+    second: &str,
+) -> Option<Vec<String>> {
+    let args = strings(&[
+        "merge-tree",
+        "--write-tree",
+        "--name-only",
+        "--no-messages",
+        &format!("--merge-base={base}"),
+        first,
+        second,
+    ]);
+    let raw = run_git(&args, project).await;
+    match raw.code {
+        0 => Some(Vec::new()),
+        // The first line is the merged tree; the conflicted files follow it.
+        1 => Some(
+            String::from_utf8_lossy(&raw.stdout)
+                .lines()
+                .skip(1)
+                .take_while(|line| !line.is_empty())
+                .map(str::to_string)
+                .collect(),
+        ),
+        _ => None,
+    }
 }
 
 async fn run_git(args: &[String], cwd: &Path) -> RawOut {

@@ -33,7 +33,24 @@ pub fn LeadChat(
     on_run_plan: Callback<(String, Vec<ProposedJob>)>,
     settings_nonce: i64,
 ) -> Element {
-    let store = use_store();
+    let mut store = use_store();
+    // Worktrees with changes still waiting; a plan with two or more can be reviewed together.
+    // A popped-out panel has no middle to show the review in.
+    let waiting_changes: Vec<String> = if crate::app::query("panel").is_some() {
+        Vec::new()
+    } else {
+        store
+            .changes
+            .read()
+            .iter()
+            .filter(|change| !change.files.is_empty())
+            .map(|change| change.id.clone())
+            .collect()
+    };
+    let on_review_plan = Callback::new(move |id: String| {
+        let nonce = store.open_plan.peek().as_ref().map_or(0, |(_, n)| n + 1);
+        store.open_plan.set(Some((id, nonce)));
+    });
     let project = store
         .project
         .read()
@@ -446,7 +463,7 @@ pub fn LeadChat(
                     }
                 } else {
                     for message in shown {
-                        {message_row(message, jobs.clone(), on_show_job, on_run_plan, action_error)}
+                        {message_row(message, jobs.clone(), &waiting_changes, on_show_job, on_run_plan, on_review_plan, action_error)}
                     }
                 }
             }
@@ -977,11 +994,14 @@ fn menu_entry(label: &str, title: &str, disabled: bool, on_select: Callback) -> 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn message_row(
     message: LeadMessage,
     jobs: Vec<JobRecord>,
+    waiting_changes: &[String],
     on_show_job: Callback<String>,
     on_run_plan: Callback<(String, Vec<ProposedJob>)>,
+    on_review_plan: Callback<String>,
     mut action_error: Signal<Option<(String, String)>>,
 ) -> Element {
     let is_user = message.role == LeadRole::User;
@@ -994,6 +1014,7 @@ fn message_row(
         .iter()
         .filter(|job| job.status == JobStatus::Queued || job.status == JobStatus::Running)
         .count();
+    let together = crate::logic::plan_review::plan_changes(&delegated, waiting_changes).len();
     let row_class = if is_user {
         "lead-row lead-row-user"
     } else {
@@ -1129,6 +1150,17 @@ fn message_row(
                         div { class: "lead-delegated-list",
                             for job in delegated {
                                 {delegated_card(job, on_show_job)}
+                            }
+                        }
+                        if together > 1 && waiting_jobs == 0 {
+                            button {
+                                r#type: "button",
+                                class: "btn btn-primary btn-compact lead-review-plan",
+                                onclick: {
+                                    let id = message_id.clone();
+                                    move |_| on_review_plan.call(id.clone())
+                                },
+                                "Review {together} worktrees together"
                             }
                         }
                     }

@@ -65,6 +65,9 @@ pub struct Store {
     pub focus_screen: Signal<Option<String>>,
     /// The file picked in the Files panel, shown in the middle of the window.
     pub open_file: Signal<Option<OpenFile>>,
+    /// The Lead plan whose worktrees are reviewed together in the middle, by its message id,
+    /// with a nonce so asking again brings it back to the front.
+    pub open_plan: Signal<Option<(String, i64)>>,
     /// When each thing waiting on the person started waiting, by its inbox key.
     pub inbox_since: Signal<HashMap<String, i64>>,
 }
@@ -124,6 +127,7 @@ pub fn provide_store() -> Store {
         screens: use_signal(Vec::new),
         focus_screen: use_signal(|| None),
         open_file: use_signal(|| None),
+        open_plan: use_signal(|| None),
         inbox_since: use_signal(HashMap::new),
     };
     use_context_provider(|| store)

@@ -378,6 +378,10 @@ impl AppHandle {
         self.invoke(move |world| world.change_diff(id)).await
     }
 
+    pub async fn plan_coupling(&self, ids: Vec<String>) -> Result<legate_core::Coupling, AppError> {
+        self.invoke(move |world| world.plan_coupling(ids)).await
+    }
+
     pub async fn merge_change(&self, id: impl Into<String>) -> Result<MergeOutcome, AppError> {
         let id = id.into();
         self.invoke(move |world| world.merge_change(id)).await

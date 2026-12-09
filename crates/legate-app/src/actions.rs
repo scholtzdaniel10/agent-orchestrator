@@ -35,6 +35,8 @@ use crate::usage::UsageTrigger;
 
 const GONE: &str = "That worktree folder is gone. It may have been merged or discarded.";
 const NOT_A_REPO: &str = "This folder is not a git repository, so it cannot have worktrees.";
+/// The most worktrees one plan review compares.
+const MAX_PLAN_CHANGES: usize = 16;
 
 fn lead_err(err: LeadError) -> AppError {
     AppError::message(err.to_string())
@@ -746,6 +748,16 @@ impl World {
         let trees = Worktrees::new(&self.worktrees_dir);
         let project = self.project.borrow().clone();
         Box::pin(async move { trees.diff(Path::new(&project), &id).await.map_err(git_err) })
+    }
+
+    /// How the worktrees `ids` (one plan's) touch each other.
+    pub fn plan_coupling(&self, ids: Vec<String>) -> Task<legate_core::Coupling> {
+        if ids.len() > MAX_PLAN_CHANGES || !ids.iter().all(|id| is_change_id(id)) {
+            return fail("invalid change ids");
+        }
+        let trees = Worktrees::new(&self.worktrees_dir);
+        let project = self.project.borrow().clone();
+        Box::pin(async move { Ok(trees.coupling(Path::new(&project), &ids).await) })
     }
 
     pub fn merge_change(&self, id: String) -> Task<MergeOutcome> {

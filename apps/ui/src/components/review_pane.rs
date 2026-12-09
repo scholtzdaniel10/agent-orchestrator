@@ -17,7 +17,7 @@ struct Payload {
     error: Option<String>,
 }
 
-fn label_of(change: &ChangeSet) -> String {
+pub(super) fn label_of(change: &ChangeSet) -> String {
     worktree_label(&NamedChange {
         id: change.id.clone(),
         name: change.name.clone(),
@@ -186,7 +186,7 @@ fn ReviewFile(
 }
 
 #[component]
-fn FileStat(file: ChangedFile) -> Element {
+pub(super) fn FileStat(file: ChangedFile) -> Element {
     if file.insertions.is_none() || file.deletions.is_none() {
         rsx! { span { class: "diff-binary", "binary" } }
     } else {

@@ -15,6 +15,7 @@ pub mod layout;
 pub mod layout_presets;
 pub mod log_place;
 pub mod new_task;
+pub mod plan_review;
 pub mod rich_text;
 pub mod setup_seen;
 pub mod sidebar_cards;

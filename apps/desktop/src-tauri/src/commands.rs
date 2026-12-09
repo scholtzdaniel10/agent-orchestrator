@@ -378,6 +378,18 @@ pub async fn change_diff(shell: State<'_, Shell>, id: String) -> Result<String, 
 }
 
 #[tauri::command]
+pub async fn plan_coupling(
+    shell: State<'_, Shell>,
+    ids: Vec<String>,
+) -> Result<legate_core::Coupling, String> {
+    shell
+        .backend()?
+        .plan_coupling(ids)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
 pub async fn merge_change(
     shell: State<'_, Shell>,
     id: String,

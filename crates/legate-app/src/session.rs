@@ -45,7 +45,9 @@ use crate::paths::{
 };
 use crate::plugins::install_bundled;
 use crate::usage::{UsageTrigger, WindowSight, usage_check_due};
-use crate::wire::{AdapterRunner, AppBackend, GitGoals, GitSpaces, OrchJobs, goal_submit};
+use crate::wire::{
+    AdapterRunner, AppBackend, GitGoals, GitPlanCheck, GitSpaces, OrchJobs, goal_submit,
+};
 
 pub(crate) type LocalTask = Pin<Box<dyn Future<Output = ()> + 'static>>;
 pub(crate) type Call = Box<dyn FnOnce(&World) -> LocalTask + Send>;
@@ -585,6 +587,7 @@ async fn boot(
             let settings = lead_model_settings.borrow();
             settings.lead_model(id).or_else(|| settings.model(id))
         })),
+        plan_check: Some(Rc::new(GitPlanCheck(worktrees_dir.clone()))),
     });
     lead.set_off_plans(prefs.off_plans);
     lead.init()

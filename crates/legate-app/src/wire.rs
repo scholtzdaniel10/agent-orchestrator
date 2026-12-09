@@ -310,6 +310,18 @@ pub fn goal_submit(
     })
 }
 
+/// The Lead's view of how a plan's worktrees touch each other.
+pub struct GitPlanCheck(pub std::path::PathBuf);
+
+#[async_trait(?Send)]
+impl legate_lead::PlanCheck for GitPlanCheck {
+    async fn coupling(&self, project: &str, changes: &[String]) -> legate_core::Coupling {
+        Worktrees::new(&self.0)
+            .coupling(Path::new(project), changes)
+            .await
+    }
+}
+
 pub struct GitGoals {
     root: std::path::PathBuf,
 }

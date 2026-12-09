@@ -55,7 +55,7 @@ pub use plugins::{
 };
 pub use ports::{
     BridgeSource, CommandOutput, CommandRun, EmptyJobs, JobRequest, JobSink, LeadAdapter,
-    LeadSession, SystemCommand, adapt_provider,
+    LeadSession, PlanCheck, SystemCommand, adapt_provider,
 };
 pub use prompts::{LEAD_DELEGATE_SKILL, LEAD_INSTRUCTIONS, LEAD_LEG_IT_SKILL};
 pub use routines::{Routine, RoutineAfter, RoutineStore, RoutineWorker, Routines, parse_routine};

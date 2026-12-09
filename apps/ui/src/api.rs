@@ -238,6 +238,9 @@ pub async fn list_changes() -> Result<Vec<ChangeSet>, String> {
 pub async fn change_diff(id: &str) -> Result<String, String> {
     call("change_diff", &json!({ "id": id })).await
 }
+pub async fn plan_coupling(ids: &[String]) -> Result<legate_core::Coupling, String> {
+    call("plan_coupling", &json!({ "ids": ids })).await
+}
 pub async fn merge_change(id: &str) -> Result<MergeOutcome, String> {
     call("merge_change", &json!({ "id": id })).await
 }
