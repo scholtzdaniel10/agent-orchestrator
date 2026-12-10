@@ -241,6 +241,57 @@ pub async fn change_diff(id: &str) -> Result<String, String> {
 pub async fn plan_coupling(ids: &[String]) -> Result<legate_core::Coupling, String> {
     call("plan_coupling", &json!({ "ids": ids })).await
 }
+
+pub async fn context_status() -> Result<legate_core::ContextStatus, String> {
+    call("context_status", &json!({})).await
+}
+
+pub async fn context_link(
+    name_with_owner: &str,
+    create: bool,
+) -> Result<legate_core::ContextStatus, String> {
+    call(
+        "context_link",
+        &json!({ "nameWithOwner": name_with_owner, "create": create }),
+    )
+    .await
+}
+
+pub async fn context_unlink(name_with_owner: &str) -> Result<legate_core::ContextStatus, String> {
+    call(
+        "context_unlink",
+        &json!({ "nameWithOwner": name_with_owner }),
+    )
+    .await
+}
+
+pub async fn context_make_default(
+    name_with_owner: &str,
+) -> Result<legate_core::ContextStatus, String> {
+    call(
+        "context_make_default",
+        &json!({ "nameWithOwner": name_with_owner }),
+    )
+    .await
+}
+
+pub async fn context_set_project(
+    settings: &legate_core::ProjectContextSettings,
+) -> Result<legate_core::ContextStatus, String> {
+    call("context_set_project", &json!({ "settings": settings })).await
+}
+
+pub async fn context_rescan() -> Result<(), String> {
+    call("context_rescan", &json!({})).await
+}
+
+pub async fn context_undo(message_id: &str, slug: &str) -> Result<(), String> {
+    call(
+        "context_undo",
+        &json!({ "messageId": message_id, "slug": slug }),
+    )
+    .await
+}
 pub async fn merge_change(id: &str) -> Result<MergeOutcome, String> {
     call("merge_change", &json!({ "id": id })).await
 }

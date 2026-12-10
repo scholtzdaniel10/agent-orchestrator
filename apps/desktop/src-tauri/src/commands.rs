@@ -378,6 +378,78 @@ pub async fn change_diff(shell: State<'_, Shell>, id: String) -> Result<String, 
 }
 
 #[tauri::command]
+pub async fn context_status(shell: State<'_, Shell>) -> Result<legate_core::ContextStatus, String> {
+    shell.backend()?.context_status().await.map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn context_link(
+    shell: State<'_, Shell>,
+    name_with_owner: String,
+    create: bool,
+) -> Result<legate_core::ContextStatus, String> {
+    shell
+        .backend()?
+        .context_link(name_with_owner, create)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn context_unlink(
+    shell: State<'_, Shell>,
+    name_with_owner: String,
+) -> Result<legate_core::ContextStatus, String> {
+    shell
+        .backend()?
+        .context_unlink(name_with_owner)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn context_make_default(
+    shell: State<'_, Shell>,
+    name_with_owner: String,
+) -> Result<legate_core::ContextStatus, String> {
+    shell
+        .backend()?
+        .context_make_default(name_with_owner)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn context_set_project(
+    shell: State<'_, Shell>,
+    settings: legate_core::ProjectContextSettings,
+) -> Result<legate_core::ContextStatus, String> {
+    shell
+        .backend()?
+        .context_set_project(settings)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn context_rescan(shell: State<'_, Shell>) -> Result<(), String> {
+    shell.backend()?.context_rescan().await.map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn context_undo(
+    shell: State<'_, Shell>,
+    message_id: String,
+    slug: String,
+) -> Result<(), String> {
+    shell
+        .backend()?
+        .context_undo(message_id, slug)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
 pub async fn plan_coupling(
     shell: State<'_, Shell>,
     ids: Vec<String>,

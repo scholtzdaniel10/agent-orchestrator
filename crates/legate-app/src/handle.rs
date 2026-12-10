@@ -382,6 +382,60 @@ impl AppHandle {
         self.invoke(move |world| world.plan_coupling(ids)).await
     }
 
+    pub async fn context_status(&self) -> Result<legate_core::ContextStatus, AppError> {
+        self.invoke(move |world| world.context_status()).await
+    }
+
+    pub async fn context_link(
+        &self,
+        name_with_owner: impl Into<String>,
+        create: bool,
+    ) -> Result<legate_core::ContextStatus, AppError> {
+        let name = name_with_owner.into();
+        self.invoke(move |world| world.context_link(name, create))
+            .await
+    }
+
+    pub async fn context_unlink(
+        &self,
+        name_with_owner: impl Into<String>,
+    ) -> Result<legate_core::ContextStatus, AppError> {
+        let name = name_with_owner.into();
+        self.invoke(move |world| world.context_unlink(name)).await
+    }
+
+    pub async fn context_make_default(
+        &self,
+        name_with_owner: impl Into<String>,
+    ) -> Result<legate_core::ContextStatus, AppError> {
+        let name = name_with_owner.into();
+        self.invoke(move |world| world.context_make_default(name))
+            .await
+    }
+
+    pub async fn context_set_project(
+        &self,
+        settings: legate_core::ProjectContextSettings,
+    ) -> Result<legate_core::ContextStatus, AppError> {
+        self.invoke(move |world| world.context_set_project(settings))
+            .await
+    }
+
+    pub async fn context_rescan(&self) -> Result<(), AppError> {
+        self.invoke(move |world| world.context_rescan()).await
+    }
+
+    pub async fn context_undo(
+        &self,
+        message_id: impl Into<String>,
+        slug: impl Into<String>,
+    ) -> Result<(), AppError> {
+        let message_id = message_id.into();
+        let slug = slug.into();
+        self.invoke(move |world| world.context_undo(message_id, slug))
+            .await
+    }
+
     pub async fn merge_change(&self, id: impl Into<String>) -> Result<MergeOutcome, AppError> {
         let id = id.into();
         self.invoke(move |world| world.merge_change(id)).await

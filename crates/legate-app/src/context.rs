@@ -1,6 +1,5 @@
 //! The person's context repos on this computer: their clones, which repo each project uses,
 //! the note cache every agent's starting note reads, saved decisions, and sync.
-#![allow(dead_code)] // Until the context commands call into it.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -125,6 +124,7 @@ impl<G: CmdRun> ContextService<G> {
     }
 
     /// The note cache, by project path. Agents' run options read it.
+    #[cfg(test)]
     pub fn notes(&self) -> Notes {
         Arc::clone(&self.notes)
     }

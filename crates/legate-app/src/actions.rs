@@ -750,6 +750,102 @@ impl World {
         Box::pin(async move { trees.diff(Path::new(&project), &id).await.map_err(git_err) })
     }
 
+    pub fn context_status(&self) -> Task<legate_core::ContextStatus> {
+        let context = Rc::clone(&self.context);
+        let project = self.project.borrow().clone();
+        Box::pin(async move { Ok(context.status(&project).await) })
+    }
+
+    /// Create or check a private repo, clone it and link it.
+    pub fn context_link(
+        &self,
+        name_with_owner: String,
+        create: bool,
+    ) -> Task<legate_core::ContextStatus> {
+        if !legate_core::context::is_repo_name(&name_with_owner) {
+            return fail("Use owner/name for the repo.");
+        }
+        let context = Rc::clone(&self.context);
+        let project = self.project.borrow().clone();
+        Box::pin(async move {
+            context.link(&name_with_owner, create).await?;
+            context.refresh(&project).await;
+            Ok(context.status(&project).await)
+        })
+    }
+
+    /// Forget a repo and delete its clone on this computer.
+    pub fn context_unlink(&self, name_with_owner: String) -> Task<legate_core::ContextStatus> {
+        if !legate_core::context::is_repo_name(&name_with_owner) {
+            return fail("Use owner/name for the repo.");
+        }
+        if let Err(err) = self.context.unlink(&name_with_owner) {
+            return ready(Err(err));
+        }
+        let context = Rc::clone(&self.context);
+        let project = self.project.borrow().clone();
+        Box::pin(async move {
+            context.refresh(&project).await;
+            Ok(context.status(&project).await)
+        })
+    }
+
+    pub fn context_make_default(
+        &self,
+        name_with_owner: String,
+    ) -> Task<legate_core::ContextStatus> {
+        if !legate_core::context::is_repo_name(&name_with_owner) {
+            return fail("Use owner/name for the repo.");
+        }
+        if let Err(err) = self.context.make_default(&name_with_owner) {
+            return ready(Err(err));
+        }
+        let context = Rc::clone(&self.context);
+        let project = self.project.borrow().clone();
+        Box::pin(async move {
+            context.refresh(&project).await;
+            Ok(context.status(&project).await)
+        })
+    }
+
+    /// Save the open project's context settings: its repo, extra folders and automatic scans.
+    pub fn context_set_project(
+        &self,
+        settings: legate_core::ProjectContextSettings,
+    ) -> Task<legate_core::ContextStatus> {
+        let context = Rc::clone(&self.context);
+        let project = self.project.borrow().clone();
+        Box::pin(async move {
+            context.set_project(&project, settings).await?;
+            Ok(context.status(&project).await)
+        })
+    }
+
+    /// Scout every file of the open project again.
+    pub fn context_rescan(&self) -> Task<()> {
+        let context = Rc::clone(&self.context);
+        let project = self.project.borrow().clone();
+        Box::pin(async move {
+            context.rescan(&project).await;
+            Ok(())
+        })
+    }
+
+    /// Undo a decision the Lead saved, and take it off its message.
+    pub fn context_undo(&self, message_id: String, slug: String) -> Task<()> {
+        if !legate_core::context::is_slug(&slug) {
+            return fail("That is not a context entry.");
+        }
+        let context = Rc::clone(&self.context);
+        let project = self.project.borrow().clone();
+        let lead = self.current_lead();
+        Box::pin(async move {
+            context.undo(&project, &slug).await?;
+            lead.forget_saved_context(&message_id, &slug);
+            Ok(())
+        })
+    }
+
     /// How the worktrees `ids` (one plan's) touch each other.
     pub fn plan_coupling(&self, ids: Vec<String>) -> Task<legate_core::Coupling> {
         if ids.len() > MAX_PLAN_CHANGES || !ids.iter().all(|id| is_change_id(id)) {

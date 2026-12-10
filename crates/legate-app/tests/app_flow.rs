@@ -485,3 +485,40 @@ async fn project_terminal_listing_keeps_other_project_sessions_available_to_popo
     );
     app.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn context_commands_refuse_bad_names_and_slugs() {
+    let server = serve(false).await;
+    let fixture = Fixture::new();
+    fixture.write_settings(&server.url);
+    let app = AppHandle::start(fixture.options()).await.expect("start");
+    for name in ["../x", "a", "a/b/c", "-a/b", "a b/c", "./b", "a/.."] {
+        assert!(app.context_link(name, false).await.is_err(), "{name}");
+        assert!(app.context_unlink(name).await.is_err(), "{name}");
+        assert!(app.context_make_default(name).await.is_err(), "{name}");
+    }
+    for slug in ["../x", "a/b", "", "Up", ".."] {
+        assert!(app.context_undo("m1", slug).await.is_err(), "{slug}");
+    }
+    let folder = |name: &str| {
+        let dir = fixture.data.join("folders").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.to_string_lossy().into_owned()
+    };
+    let missing = legate_core::ProjectContextSettings {
+        folders: vec![fixture.data.join("nope").to_string_lossy().into_owned()],
+        ..Default::default()
+    };
+    assert!(app.context_set_project(missing).await.is_err());
+    let many = legate_core::ProjectContextSettings {
+        folders: (0..11).map(|i| folder(&format!("f{i}"))).collect(),
+        ..Default::default()
+    };
+    assert!(app.context_set_project(many).await.is_err());
+    let unlinked = legate_core::ProjectContextSettings {
+        repo: Some("acme/notes".to_string()),
+        ..Default::default()
+    };
+    assert!(app.context_set_project(unlinked).await.is_err());
+    app.shutdown().await;
+}
