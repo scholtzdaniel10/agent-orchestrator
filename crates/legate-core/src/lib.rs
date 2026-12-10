@@ -6,6 +6,7 @@
 pub mod api;
 pub mod computer;
 pub mod context;
+pub mod context_scout;
 pub mod coupling;
 pub mod ids;
 pub mod images;
