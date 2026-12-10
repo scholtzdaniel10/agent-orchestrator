@@ -521,6 +521,7 @@ struct LeadEnv {
     prefer: Option<Rc<dyn Fn() -> Option<ProviderId>>>,
     model_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
     project: Option<Rc<dyn Fn() -> String>>,
+    context_for: Option<legate_core::ContextFor>,
 }
 
 fn at(now: i64) -> LeadEnv {
@@ -586,6 +587,7 @@ fn open_lead(lanes: &[Lane], store: &Rc<Store>, env: LeadEnv) -> Rc<Lead> {
         now: env.now,
         model_for: env.model_for,
         plan_check: None,
+        context_for: env.context_for,
     })
 }
 
@@ -618,6 +620,7 @@ where
         workspaces: None,
         on_changes: None,
         owner_id: Some("lead-test".to_string()),
+        context_for: None,
     })
     .unwrap();
     orch.init().await;
@@ -2922,4 +2925,37 @@ fn one_worktree_gets_the_plain_report() {
     let prompt = super::build_report(&[edit_job("j1", "aaaa1111", "Fix login")], false, None);
     assert!(!prompt.contains("Plan review"));
     assert!(prompt.contains("This job left a change waiting for review."));
+}
+
+#[test]
+fn a_lead_turn_carries_its_projects_context() {
+    drive(async {
+        let cursor = Lane::new(
+            ProviderId::Cursor,
+            vec![events(vec![
+                init("sess-1", None),
+                result(true, "ok", Some("sess-1"), 1.0, 1),
+            ])],
+        );
+        let lane = cursor.clone();
+        let env = LeadEnv {
+            context_for: Some(Rc::new(|project: &str| {
+                (project == "/project").then(|| legate_core::ContextNote {
+                    text: "Project context".to_string(),
+                    dir: "/ctx/project".to_string(),
+                    extra: Vec::new(),
+                })
+            })),
+            ..LeadEnv::default()
+        };
+        with_lead(&[cursor], env, |lead, _store| async move {
+            lead.send("plan the work").await.unwrap();
+            let opts = &lane.calls()[0].opts;
+            assert_eq!(
+                opts.context.as_ref().map(|note| note.dir.as_str()),
+                Some("/ctx/project")
+            );
+        })
+        .await;
+    });
 }

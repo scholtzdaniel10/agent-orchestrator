@@ -20,7 +20,7 @@ use crate::edit_size::{
 };
 use crate::error::ProviderError;
 use crate::lenient::{self, Block, Message};
-use crate::note::LEGATE_NOTE;
+use crate::note::{context_dirs, legate_note};
 use crate::plugins::{AgentPlugins, plugin_args};
 use crate::process::{self, LineParser, VersionCache};
 use crate::step_state::{PendingStep, StepParseState};
@@ -100,8 +100,12 @@ impl ClaudeAdapter {
             LeadMode::Auto => args.extend(["--permission-mode", "auto"].map(str::to_string)),
             LeadMode::Legit => args.extend(BYPASS.map(str::to_string)),
         }
+        for dir in context_dirs(opts.context.as_ref(), false) {
+            args.push("--add-dir".to_string());
+            args.push(dir);
+        }
         args.push("--append-system-prompt".to_string());
-        args.push(LEGATE_NOTE.to_string());
+        args.push(legate_note(false, opts.context.as_ref()));
         args.extend(plugin_args(&plugins.worker));
         if non_empty(&opts.resume).is_none()
             && let Some(prompt) = non_empty(&opts.prompt)
@@ -190,6 +194,11 @@ impl ClaudeAdapter {
             } else {
                 args.extend(worker_args(access));
             }
+            // ponytail: an edit worker could edit entries; deny Edit/Write on the dir if that shows up
+            for dir in context_dirs(opts.context.as_ref(), access == JobAccess::Read) {
+                args.push("--add-dir".to_string());
+                args.push(dir);
+            }
         }
         if let Some(resume) = non_empty(&opts.resume) {
             args.push("--resume".to_string());
@@ -209,8 +218,9 @@ impl ClaudeAdapter {
         if let Some(bridge) = &opts.bridge {
             std::fs::create_dir_all(cwd)?;
             let config = write_mcp_config(bridge)?;
-            let read_dirs = opts.read_dirs.as_deref().unwrap_or(&[]);
-            for dir in read_dirs {
+            let mut read_dirs = opts.read_dirs.clone().unwrap_or_default();
+            read_dirs.extend(context_dirs(opts.context.as_ref(), true));
+            for dir in &read_dirs {
                 args.push("--add-dir".to_string());
                 args.push(dir.clone());
             }
@@ -245,7 +255,7 @@ impl ClaudeAdapter {
             args.push(model.to_string());
         }
         args.push("--append-system-prompt".to_string());
-        let note = crate::note::legate_note(opts.bridge.is_some());
+        let note = legate_note(opts.bridge.is_some(), opts.context.as_ref());
         args.push(if screen.is_some() {
             format!("{note}\n\n{}", crate::computer::NOTE)
         } else {

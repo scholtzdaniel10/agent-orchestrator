@@ -58,6 +58,8 @@ pub struct InteractiveOptions {
     pub resume: Option<String>,
     pub prompt: Option<String>,
     pub mode: LeadMode,
+    /// The project's context note and folders.
+    pub context: Option<legate_core::ContextNote>,
 }
 
 /// Command line for an interactive session. `env` is set only when the CLI needs a filtered environment.

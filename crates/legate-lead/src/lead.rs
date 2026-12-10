@@ -38,6 +38,8 @@ pub struct LeadOpts {
     pub now: Option<Rc<dyn Fn() -> i64>>,
     pub model_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
     pub plan_check: Option<Rc<dyn PlanCheck>>,
+    /// The context note for a project path, added to every turn's starting note.
+    pub context_for: Option<legate_core::ContextFor>,
 }
 
 struct Pending {
@@ -106,6 +108,7 @@ pub struct Lead {
     now: Rc<dyn Fn() -> i64>,
     model_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
     plan_check: Option<Rc<dyn PlanCheck>>,
+    context_for: Option<legate_core::ContextFor>,
     availability: Rc<Availability>,
     jobs: std::cell::RefCell<Rc<dyn JobSink>>,
     unsub: std::cell::RefCell<Option<Box<dyn FnOnce()>>>,
@@ -138,6 +141,7 @@ impl Lead {
                 .unwrap_or_else(|| Rc::new(crate::goals::system_now)),
             model_for: opts.model_for,
             plan_check: opts.plan_check,
+            context_for: opts.context_for,
             availability,
             jobs: std::cell::RefCell::new(Rc::new(EmptyJobs)),
             unsub: std::cell::RefCell::new(None),
@@ -188,6 +192,7 @@ impl Lead {
                 now: Some(self.now.clone()),
                 model_for: self.model_for.clone(),
                 plan_check: self.plan_check.clone(),
+                context_for: self.context_for.clone(),
             },
             self.availability.clone(),
         )
@@ -1175,6 +1180,10 @@ impl Lead {
                 .model_for
                 .as_ref()
                 .and_then(|model_for| model_for(plan.provider)),
+            context: self
+                .context_for
+                .as_ref()
+                .and_then(|context_for| context_for(&(self.project)())),
             ..RunOptions::default()
         };
         let mode = self.availability.run_mode.get();

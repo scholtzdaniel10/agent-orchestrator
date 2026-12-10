@@ -386,6 +386,7 @@ struct Opts {
     workspaces: Option<Rc<dyn Workspaces>>,
     on_changes: Option<Rc<dyn Fn()>>,
     owner_id: Option<String>,
+    context_for: Option<legate_core::ContextFor>,
 }
 
 fn drive(fut: impl Future<Output = ()>) {
@@ -425,6 +426,7 @@ where
         workspaces: opts.workspaces,
         on_changes: opts.on_changes,
         owner_id: opts.owner_id,
+        context_for: opts.context_for,
     })
     .unwrap();
     orch.set_off_plans(opts.off_plans);
@@ -2250,6 +2252,7 @@ fn a_finished_job_is_listed_after_restore() {
             workspaces: None,
             on_changes: None,
             owner_id: None,
+            context_for: None,
         })
         .unwrap();
         orch.init().await;
@@ -2270,6 +2273,7 @@ fn a_finished_job_is_listed_after_restore() {
             workspaces: None,
             on_changes: None,
             owner_id: None,
+            context_for: None,
         })
         .unwrap();
         again.init().await;
@@ -3330,6 +3334,7 @@ fn saved_steps_come_back_after_restore() {
                 workspaces: None,
                 on_changes: None,
                 owner_id: None,
+                context_for: None,
             })
             .unwrap();
             again.init().await;
@@ -3431,6 +3436,7 @@ async fn two_orchs() -> Pair {
         workspaces: None,
         on_changes: None,
         owner_id: Some("owner-a".into()),
+        context_for: None,
     })
     .unwrap();
     let orch_b = Orchestrator::new(OrchestratorOpts {
@@ -3444,6 +3450,7 @@ async fn two_orchs() -> Pair {
         workspaces: None,
         on_changes: None,
         owner_id: Some("owner-b".into()),
+        context_for: None,
     })
     .unwrap();
     orch_a.init().await;
@@ -3828,5 +3835,36 @@ fn a_screen_that_cannot_open_fails_its_job_without_a_run() {
             },
         )
         .await;
+    });
+}
+
+#[test]
+fn run_options_carries_the_jobs_project_context() {
+    drive(async {
+        let claude = FakeAdapter::new(ProviderId::Claude, vec![ok("done")]);
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let seen = Rc::clone(&asked);
+        let opts = Opts {
+            context_for: Some(Rc::new(move |project: &str| {
+                seen.borrow_mut().push(project.to_string());
+                Some(legate_core::ContextNote {
+                    text: "Project context".to_string(),
+                    dir: "C:/ctx/shop".to_string(),
+                    extra: Vec::new(),
+                })
+            })),
+            ..Opts::default()
+        };
+        with_orch(vec![Rc::clone(&claude)], opts, |orch, _store| async move {
+            let job = go_on(&orch, JobType::Planning, "read it", ProviderId::Claude);
+            wait_for(|| orch.get(&job.id).unwrap().status == JobStatus::Done).await;
+        })
+        .await;
+        assert_eq!(*asked.borrow(), [CWD]);
+        let options = claude.options.borrow();
+        assert_eq!(
+            options[0].context.as_ref().map(|note| note.dir.as_str()),
+            Some("C:/ctx/shop")
+        );
     });
 }

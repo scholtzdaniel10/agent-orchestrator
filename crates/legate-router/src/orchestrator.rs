@@ -107,6 +107,8 @@ pub struct OrchestratorOpts {
     pub workspaces: Option<Rc<dyn Workspaces>>,
     pub on_changes: Option<Rc<dyn Fn()>>,
     pub owner_id: Option<String>,
+    /// The context note for a project path, for every run's starting note.
+    pub context_for: Option<legate_core::ContextFor>,
 }
 
 struct InternalJob {
@@ -234,6 +236,7 @@ pub struct Orchestrator {
     state: std::cell::RefCell<RouterState>,
     cwd: CwdSource,
     model_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
+    context_for: Option<legate_core::ContextFor>,
     workspaces: Option<Rc<dyn Workspaces>>,
     on_changes: Option<Rc<dyn Fn()>>,
     owner_id: String,
@@ -297,6 +300,7 @@ impl Orchestrator {
             state: std::cell::RefCell::new(state),
             cwd: opts.cwd,
             model_for: opts.model_for,
+            context_for: opts.context_for,
             workspaces: opts.workspaces,
             on_changes: opts.on_changes,
             owner_id,
@@ -1399,9 +1403,20 @@ impl Orchestrator {
             .get(job_id)
             .is_some_and(InternalJob::edits);
         let computer = self.inner.borrow().screen_bridges.get(job_id).cloned();
+        let project = self
+            .inner
+            .borrow()
+            .jobs
+            .get(job_id)
+            .map(|job| job.project.clone());
+        let context = match (&self.context_for, project) {
+            (Some(context_for), Some(project)) => context_for(&project),
+            _ => None,
+        };
         RunOptions {
             access,
             computer,
+            context,
             edit: edits.then_some(true),
             model: self
                 .model_for

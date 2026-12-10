@@ -1028,3 +1028,81 @@ async fn screen_args(adapter: &ClaudeAdapter, cwd: &Path, opts: &RunOptions) -> 
     };
     support::cli_args(&mut running.handle).await
 }
+fn context_note() -> legate_core::ContextNote {
+    legate_core::ContextNote {
+        text:
+            "Project context: C:/ctx/projects/shop\n- Decision (decision-vat): Prices include VAT"
+                .to_string(),
+        dir: "C:/ctx/projects/shop".to_string(),
+        extra: vec!["C:/specs".to_string()],
+    }
+}
+
+fn value_after(args: &[String], flag: &str) -> String {
+    let at = args.iter().position(|arg| arg == flag).expect("flag");
+    args[at + 1].clone()
+}
+
+#[tokio::test]
+async fn claude_worker_with_context_gets_the_note_and_the_context_dir() {
+    let root = support::Temp::new("ao-claude-context");
+    let opts = RunOptions {
+        access: Some(JobAccess::Edit),
+        context: Some(context_note()),
+        ..RunOptions::default()
+    };
+    let mut run = Running {
+        handle: adapter(&["argv"]).run("job-1", "hello", root.path(), &opts),
+    };
+    let args = support::cli_args(&mut run.handle).await;
+    assert!(
+        args.windows(2)
+            .any(|pair| pair == ["--add-dir", "C:/ctx/projects/shop"])
+    );
+    assert!(args.iter().all(|arg| arg != "C:/specs"));
+    assert_eq!(
+        value_after(&args, "--append-system-prompt"),
+        format!("{LEGATE_NOTE}\n\n{}", context_note().text)
+    );
+}
+
+#[tokio::test]
+async fn claude_read_worker_also_reads_the_extra_folders() {
+    let root = support::Temp::new("ao-claude-context-read");
+    let opts = RunOptions {
+        access: Some(JobAccess::Read),
+        context: Some(context_note()),
+        ..RunOptions::default()
+    };
+    let mut run = Running {
+        handle: adapter(&["argv"]).run("job-1", "hello", root.path(), &opts),
+    };
+    let args = support::cli_args(&mut run.handle).await;
+    assert!(
+        args.windows(2)
+            .any(|pair| pair == ["--add-dir", "C:/ctx/projects/shop"])
+    );
+    assert!(
+        args.windows(2)
+            .any(|pair| pair == ["--add-dir", "C:/specs"])
+    );
+}
+
+#[test]
+fn claude_terminal_note_includes_the_context() {
+    let adapter = ClaudeAdapter::new(Some(legate_providers::Bin::new("claude")));
+    let command = adapter.interactive(&InteractiveOptions {
+        context: Some(context_note()),
+        ..InteractiveOptions::default()
+    });
+    assert_eq!(
+        value_after(&command.args, "--append-system-prompt"),
+        format!("{LEGATE_NOTE}\n\n{}", context_note().text)
+    );
+    assert!(
+        command
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--add-dir", "C:/ctx/projects/shop"])
+    );
+}

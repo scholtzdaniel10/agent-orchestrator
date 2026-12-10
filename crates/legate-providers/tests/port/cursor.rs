@@ -295,7 +295,7 @@ async fn run_replays_a_fixture_and_passes_the_prompt_on_stdin() {
     );
     assert_eq!(exit.code, Some(0));
     assert!(!exit.unreadable);
-    assert_eq!(exit.stderr, with_legate_note(PROMPT));
+    assert_eq!(exit.stderr, with_legate_note(PROMPT, None));
 }
 
 #[tokio::test]
@@ -957,7 +957,7 @@ fn interactive_is_the_resolved_node_entry_with_no_p() {
                 "--model".to_string(),
                 "composer-2.5".to_string(),
                 "--trust".to_string(),
-                with_legate_note("fix the login"),
+                with_legate_note("fix the login", None),
             ],
             env: env.clone(),
         }
@@ -978,7 +978,7 @@ fn interactive_is_the_resolved_node_entry_with_no_p() {
                 "--model".to_string(),
                 "fast".to_string(),
                 "--trust".to_string(),
-                with_legate_note("fix the login"),
+                with_legate_note("fix the login", None),
             ],
             env: env.clone(),
         }
@@ -1216,7 +1216,7 @@ fn skills_workers_get_worker_plugins_and_the_lead_gets_lead_plugins() {
             "--plugin-dir".to_string(),
             "W2".to_string(),
             "--trust".to_string(),
-            with_legate_note("go"),
+            with_legate_note("go", None),
         ]
     );
 }
@@ -1266,4 +1266,40 @@ fn resolve_cursor_bin_falls_back_to_agent_on_path() {
     let linux = resolve_cursor_bin(Some(&local), Some(&app), "linux");
     assert_eq!(linux.command, "agent");
     assert!(linux.args.is_empty());
+}
+fn context_note() -> legate_core::ContextNote {
+    legate_core::ContextNote {
+        text:
+            "Project context: C:/ctx/projects/shop\n- Decision (decision-vat): Prices include VAT"
+                .to_string(),
+        dir: "C:/ctx/projects/shop".to_string(),
+        extra: vec!["C:/specs".to_string()],
+    }
+}
+
+#[tokio::test]
+async fn cursor_prompt_starts_with_the_note_and_the_context() {
+    let dir = support::Temp::new("ao-cursor-context");
+    let fixture = support::path_text(&support::fixture("cursor-plain.ndjson"));
+    let adapter = adapter(&["replay", &fixture]);
+    let opts = RunOptions {
+        context: Some(context_note()),
+        ..RunOptions::default()
+    };
+    let mut running = Running {
+        handle: adapter.run("job-1", "fix it", dir.path(), &opts),
+    };
+    let (_, exit) = support::collect(&mut running.handle).await;
+    let note = format!("{LEGATE_NOTE}\n\n{}", context_note().text);
+    assert_eq!(exit.stderr, format!("{note}\n\nfix it"));
+    assert_eq!(
+        with_legate_note("fix it", Some(&context_note())),
+        format!("{note}\n\nfix it")
+    );
+    let command = adapter.interactive(&InteractiveOptions {
+        context: Some(context_note()),
+        prompt: Some("fix it".to_string()),
+        ..InteractiveOptions::default()
+    });
+    assert_eq!(command.args.last(), Some(&format!("{note}\n\nfix it")));
 }

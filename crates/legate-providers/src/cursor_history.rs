@@ -398,8 +398,14 @@ fn user_prompt(content: Option<&Value>) -> Option<String> {
     let prompt = prompt
         .strip_prefix(LEAD_NOTE)
         .unwrap_or(prompt)
-        .trim()
-        .to_string();
+        .trim_start();
+    // The context note is one paragraph block; the prompt follows its first blank line.
+    let prompt = match prompt.strip_prefix(legate_core::context::NOTE_HEAD) {
+        Some(rest) => rest.split_once("\n\n").map_or("", |(_, after)| after),
+        None => prompt,
+    }
+    .trim()
+    .to_string();
     (!prompt.is_empty()).then_some(prompt)
 }
 
@@ -523,6 +529,20 @@ mod tests {
         let json = serde_json::json!({
             "role": "user",
             "content": format!("<user_query>{LEGATE_NOTE}\n\nWrite the tests</user_query>"),
+        })
+        .to_string();
+        let blobs = blobs_for(&[(ids[0].clone(), json.as_str())]);
+        let (messages, _) = parse_messages(&ids, &blobs);
+        assert_eq!(messages[0].text, "Write the tests");
+    }
+
+    #[test]
+    fn the_context_note_is_taken_off_its_own_prompts_too() {
+        let ids = vec![id(1)];
+        let context = "Project context, kept by the person in C:/ctx. Check it.\n- Decision (decision-vat): Prices include VAT";
+        let json = serde_json::json!({
+            "role": "user",
+            "content": format!("<user_query>{LEGATE_NOTE}\n\n{context}\n\nWrite the tests</user_query>"),
         })
         .to_string();
         let blobs = blobs_for(&[(ids[0].clone(), json.as_str())]);

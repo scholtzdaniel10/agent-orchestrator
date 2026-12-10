@@ -55,6 +55,15 @@ struct PendingScout {
     layout: bool,
 }
 
+/// The note cache, by project path.
+pub(crate) type Notes = Arc<RwLock<HashMap<String, ContextNote>>>;
+
+/// Reads a project's note from the cache, for run options.
+pub(crate) fn note_for(notes: &Notes) -> legate_core::ContextFor {
+    let notes = Arc::clone(notes);
+    Rc::new(move |project| notes.read().ok()?.get(project).cloned())
+}
+
 /// Last sync result per linked repo, for this run of the app.
 #[derive(Default, Clone)]
 struct SyncState {
@@ -69,7 +78,7 @@ pub(crate) struct ContextService<G: CmdRun = ProcessRun> {
     jobs: Rc<dyn JobSink>,
     git: ContextGit<ProcessRun>,
     github: Github<G>,
-    notes: Arc<RwLock<HashMap<String, ContextNote>>>,
+    notes: Notes,
     keys: RefCell<HashMap<String, String>>,
     sync: RefCell<HashMap<String, SyncState>>,
     locks: RefCell<HashMap<String, Rc<tokio::sync::Mutex<()>>>>,
@@ -83,8 +92,11 @@ impl ContextService<ProcessRun> {
         store: Rc<Store>,
         settings: Rc<RefCell<Settings>>,
         jobs: Rc<dyn JobSink>,
+        notes: Notes,
     ) -> Self {
-        Self::with_github(data_dir, store, settings, jobs, Github::new())
+        let mut service = Self::with_github(data_dir, store, settings, jobs, Github::new());
+        service.notes = notes;
+        service
     }
 }
 
@@ -113,7 +125,7 @@ impl<G: CmdRun> ContextService<G> {
     }
 
     /// The note cache, by project path. Agents' run options read it.
-    pub fn notes(&self) -> Arc<RwLock<HashMap<String, ContextNote>>> {
+    pub fn notes(&self) -> Notes {
         Arc::clone(&self.notes)
     }
 

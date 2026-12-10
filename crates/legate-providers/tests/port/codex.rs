@@ -1,6 +1,7 @@
 use super::support;
 use legate_providers::{
-    AgentEvent, BridgeInfo, CodexAdapter, JobAccess, LEAD_NOTE, ProviderAdapter, RunOptions,
+    AgentEvent, BridgeInfo, CodexAdapter, InteractiveOptions, JobAccess, LEAD_NOTE, LEGATE_NOTE,
+    ProviderAdapter, RunOptions,
 };
 
 #[tokio::test]
@@ -94,4 +95,63 @@ async fn codex_missing_binary_returns_a_readable_failure() {
     let (_, exit) = support::collect(&mut run).await;
     assert_eq!(exit.code, None);
     assert!(!exit.stderr.is_empty());
+}
+fn context_note() -> legate_core::ContextNote {
+    legate_core::ContextNote {
+        text:
+            "Project context: C:/ctx/projects/shop\n- Decision (decision-vat): Prices include VAT"
+                .to_string(),
+        dir: "C:/ctx/projects/shop".to_string(),
+        extra: vec!["C:/specs".to_string()],
+    }
+}
+
+#[test]
+fn codex_terminal_gets_the_note() {
+    let adapter = CodexAdapter::new(Some(legate_providers::Bin::new("codex")));
+    let command = adapter.interactive(&InteractiveOptions {
+        context: Some(context_note()),
+        prompt: Some("go".to_string()),
+        ..InteractiveOptions::default()
+    });
+    let at = command.args.iter().position(|arg| arg == "-c").expect("-c");
+    let value = command.args[at + 1]
+        .strip_prefix("developer_instructions=")
+        .expect("developer_instructions");
+    // A JSON string literal is also a valid TOML basic string.
+    let note: String = serde_json::from_str(value).expect("quoted");
+    assert_eq!(note, format!("{LEGATE_NOTE}\n\n{}", context_note().text));
+    assert_eq!(command.args.last().map(String::as_str), Some("go"));
+    let plain = adapter.interactive(&InteractiveOptions::default());
+    assert!(
+        plain
+            .args
+            .iter()
+            .any(|arg| arg.starts_with("developer_instructions="))
+    );
+}
+
+#[tokio::test]
+async fn a_codex_lead_reads_the_context_folders() {
+    let temp = support::Temp::new("codex-context");
+    let adapter = CodexAdapter::new(Some(support::fake(&["argv"])));
+    let opts = RunOptions {
+        bridge: Some(BridgeInfo {
+            url: "http://127.0.0.1:9/mcp".into(),
+            token: "t".into(),
+            tools: vec!["get_status".into()],
+        }),
+        context: Some(context_note()),
+        ..RunOptions::default()
+    };
+    let mut run = adapter.run("job", "plan", temp.path(), &opts);
+    let args = support::cli_args(&mut run).await;
+    assert!(
+        args.windows(2)
+            .any(|pair| pair == ["--add-dir", "C:/ctx/projects/shop"])
+    );
+    assert!(
+        args.windows(2)
+            .any(|pair| pair == ["--add-dir", "C:/specs"])
+    );
 }

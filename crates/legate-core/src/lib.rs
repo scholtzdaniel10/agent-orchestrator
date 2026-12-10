@@ -28,8 +28,8 @@ pub use computer::{
     ScreenKind, ScreenMode, ScreenState,
 };
 pub use context::{
-    ContextNote, ContextRepoStatus, ContextStatus, Entry, EntryKind, ProjectContextSettings,
-    ProjectContextStatus, SavedContext,
+    ContextFor, ContextNote, ContextRepoStatus, ContextStatus, Entry, EntryKind,
+    ProjectContextSettings, ProjectContextStatus, SavedContext,
 };
 pub use coupling::{Conflict, Coupling, SharedFile};
 pub use ids::{IdHit, IdItem, resolve_id};

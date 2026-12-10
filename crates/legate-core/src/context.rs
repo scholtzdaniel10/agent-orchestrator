@@ -65,6 +65,9 @@ pub struct Entry {
     pub updated: String,
 }
 
+/// The context note for a project path, if it has one.
+pub type ContextFor = std::rc::Rc<dyn Fn(&str) -> Option<ContextNote>>;
+
 /// What an agent is told about its project's context.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -385,6 +388,9 @@ pub fn index_lines(entries: &[Entry]) -> Vec<String> {
     sorted.into_iter().map(index_line).collect()
 }
 
+/// How the context note starts, so a CLI's own history can take it off the prompt again.
+pub const NOTE_HEAD: &str = "Project context, kept by the person in ";
+
 /// The block added to an agent's starting note, capped at [`NOTE_CAP`] characters; empty when
 /// the project has no entries. `dir` is the project's folder in the context repo clone.
 pub fn note_text(dir: &str, entries: &[Entry]) -> String {
@@ -392,7 +398,7 @@ pub fn note_text(dir: &str, entries: &[Entry]) -> String {
         return String::new();
     }
     let mut text = format!(
-        "Project context, kept by the person in {dir}. Check it before you decide anything it may \
+        "{NOTE_HEAD}{dir}. Check it before you decide anything it may \
          already settle, and open an entry for its full summary. Entries marked \"outside the \
          project\" describe files that may not be on this computer: rely on the summary. Other \
          people also change this code, so an entry can be out of date: when the current code \

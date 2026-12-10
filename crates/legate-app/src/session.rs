@@ -524,6 +524,7 @@ async fn boot(
         tracker: Rc::clone(&setup_tracker),
     };
     let on_changes = change_push.clone();
+    let context_notes = crate::context::Notes::default();
     let orch = Orchestrator::new(OrchestratorOpts {
         runners,
         store: Rc::clone(&store),
@@ -535,6 +536,7 @@ async fn boot(
         workspaces: Some(Rc::new(GitSpaces::new(worktrees_dir.clone()))),
         on_changes: Some(Rc::new(move || on_changes.spawn())),
         owner_id: None,
+        context_for: Some(crate::context::note_for(&context_notes)),
     })
     .map_err(|err| AppError::message(err.to_string()))?;
     orch.set_off_plans(prefs.off_plans.clone());
@@ -559,6 +561,7 @@ async fn boot(
         Rc::clone(&store),
         Rc::clone(&settings),
         Rc::clone(&jobs),
+        Arc::clone(&context_notes),
     ));
     {
         let context = Rc::clone(&context);
@@ -603,6 +606,7 @@ async fn boot(
             settings.lead_model(id).or_else(|| settings.model(id))
         })),
         plan_check: Some(Rc::new(GitPlanCheck(worktrees_dir.clone()))),
+        context_for: Some(crate::context::note_for(&context_notes)),
     });
     lead.set_off_plans(prefs.off_plans);
     lead.init()
@@ -768,13 +772,23 @@ async fn boot(
     let grok_launch = Arc::clone(&grok);
     let terminal_lead_mode = Arc::new(RwLock::new(prefs.lead_mode));
     let launch_mode = Arc::clone(&terminal_lead_mode);
+    let launch_notes = Arc::clone(&context_notes);
+    let launch_project = Arc::clone(&project_mirror);
     let launch = Arc::new(move |provider, opts: &LaunchOpts| {
+        let project = launch_project
+            .read()
+            .unwrap_or_else(|err| err.into_inner())
+            .clone();
         let interactive = InteractiveOptions {
             model: opts.model.clone(),
             session_id: opts.session_id.clone(),
             resume: opts.resume.clone(),
             prompt: opts.prompt.clone(),
             mode: *launch_mode.read().unwrap_or_else(|err| err.into_inner()),
+            context: launch_notes
+                .read()
+                .ok()
+                .and_then(|notes| notes.get(&project).cloned()),
         };
         let spec = match provider {
             ProviderId::Claude => claude_launch.interactive(&interactive),

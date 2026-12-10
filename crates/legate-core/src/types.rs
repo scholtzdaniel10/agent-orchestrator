@@ -335,6 +335,9 @@ pub struct RunOptions {
     /// The run's screen: an MCP server (`computer`) with the computer, browser and screen tools.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub computer: Option<BridgeInfo>,
+    /// The project's context note and folders.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<crate::context::ContextNote>,
 }
 
 /// Physical memory, in bytes.

@@ -132,6 +132,14 @@ impl CodexAdapter {
         if let Some(model) = &opts.model {
             args.extend(["--model".into(), model.clone()]);
         }
+        // Codex has no flag that appends to the system prompt; `developer_instructions` is the
+        // config key for it. ponytail: this replaces one set in the person's own config.toml
+        // for the session; merge theirs in if anyone sets one.
+        let note = crate::note::legate_note(false, opts.context.as_ref());
+        args.extend([
+            "-c".into(),
+            format!("developer_instructions={}", toml_string(&note)),
+        ]);
         if let Some(session) = &opts.resume {
             args.extend(["resume".into(), session.clone()]);
         }
@@ -183,7 +191,7 @@ impl ProviderAdapter for CodexAdapter {
             args: run_args(opts),
             prompt: format!(
                 "{}\n\n{prompt}",
-                crate::note::legate_note(opts.bridge.is_some())
+                crate::note::legate_note(opts.bridge.is_some(), opts.context.as_ref())
             ),
             cwd: cwd.to_path_buf(),
             env: Some(env),
@@ -262,6 +270,11 @@ fn chatgpt_login(code: Option<i32>, stdout: &str, stderr: &str) -> bool {
             .to_lowercase()
             .contains("chatgpt")
 }
+/// A TOML basic string: a JSON string literal is one, since serde_json never writes `\/`.
+fn toml_string(text: &str) -> String {
+    serde_json::Value::String(text.to_string()).to_string()
+}
+
 fn run_args(opts: &RunOptions) -> Vec<String> {
     // A Lead (a bridged run) loads the person's own Codex config (MCP servers, sandbox, skills)
     // with Legate's job tools added. Manual runs in the sandbox that config sets; nothing can ask,
@@ -302,7 +315,8 @@ fn run_args(opts: &RunOptions) -> Vec<String> {
         args.extend(["-c".into(), "approval_policy=\"never\"".into()]);
     }
     if lead && access != JobAccess::Full {
-        for dir in opts.read_dirs.as_deref().unwrap_or(&[]) {
+        let context = crate::note::context_dirs(opts.context.as_ref(), true);
+        for dir in opts.read_dirs.iter().flatten().chain(&context) {
             args.extend(["--add-dir".into(), dir.clone()]);
         }
     }

@@ -126,7 +126,7 @@ impl CursorAdapter {
             && let Some(prompt) = non_empty(&opts.prompt)
         {
             args.push("--trust".to_string());
-            args.push(with_legate_note(prompt));
+            args.push(with_legate_note(prompt, opts.context.as_ref()));
         }
         InteractiveCommand {
             command: bin.command,
@@ -220,7 +220,8 @@ impl CursorAdapter {
             };
             write_bridge(cwd, bridge, permissions)?;
             args.push("--approve-mcps".to_string());
-            for dir in opts.read_dirs.as_deref().unwrap_or(&[]) {
+            let context = crate::note::context_dirs(opts.context.as_ref(), true);
+            for dir in opts.read_dirs.iter().flatten().chain(&context) {
                 args.push("--add-dir".to_string());
                 args.push(dir.clone());
             }
@@ -239,7 +240,7 @@ impl CursorAdapter {
             &plugins.worker
         };
         args.extend(plugin_args(dirs));
-        let note = legate_note(opts.bridge.is_some());
+        let note = legate_note(opts.bridge.is_some(), opts.context.as_ref());
         let prompt = if resume.is_some() {
             prompt.to_string()
         } else if screen.is_some() {
