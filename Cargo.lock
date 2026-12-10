@@ -3843,6 +3843,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "chrono",
  "legate-bridge",
  "legate-computer",
  "legate-core",

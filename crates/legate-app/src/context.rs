@@ -1,0 +1,918 @@
+//! The person's context repos on this computer: their clones, which repo each project uses,
+//! the note cache every agent's starting note reads, saved decisions, and sync.
+#![allow(dead_code)] // Until the context commands call into it.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::{Arc, RwLock};
+
+use legate_core::context::{
+    LINE_MAX, SUMMARY_MAX, TITLE_MAX, index_lines, is_repo_name, is_slug, new_slug, note_text,
+    parse_entry, project_key, render_entry,
+};
+use legate_core::{
+    ContextNote, ContextRepoStatus, ContextStatus, Entry, EntryKind, ProjectContextSettings,
+    ProjectContextStatus, SavedContext, Settings,
+};
+use legate_git::{CmdRun, ContextGit, Github, ProcessRun};
+use legate_lead::JobSink;
+use legate_store::Store;
+
+use crate::error::AppError;
+
+const NO_REPO: &str =
+    "This project has no context repo. The person can set one up in Settings → Project context.";
+const PUBLIC: &str = "That repo is public. Context can only go in a private repo.";
+const BAD_NAME: &str = "Use owner/name for the repo.";
+const FOLDERS_MAX: usize = 10;
+
+const README: &str = "# Project context\n\nKept by Legate. Each folder under `projects/` holds \
+one project's context: an `entries/` file per document, layout area or decision.\n";
+const GITIGNORE: &str = "index.md\n.legate/\n";
+
+/// Last sync result per linked repo, for this run of the app.
+#[derive(Default, Clone)]
+struct SyncState {
+    last_sync: Option<i64>,
+    last_error: Option<String>,
+}
+
+pub(crate) struct ContextService<G: CmdRun = ProcessRun> {
+    data_dir: PathBuf,
+    store: Rc<Store>,
+    pub(crate) settings: Rc<RefCell<Settings>>,
+    jobs: Rc<dyn JobSink>,
+    git: ContextGit<ProcessRun>,
+    github: Github<G>,
+    notes: Arc<RwLock<HashMap<String, ContextNote>>>,
+    keys: RefCell<HashMap<String, String>>,
+    sync: RefCell<HashMap<String, SyncState>>,
+    locks: RefCell<HashMap<String, Rc<tokio::sync::Mutex<()>>>>,
+    login: RefCell<Option<String>>,
+}
+
+impl ContextService<ProcessRun> {
+    pub fn new(
+        data_dir: PathBuf,
+        store: Rc<Store>,
+        settings: Rc<RefCell<Settings>>,
+        jobs: Rc<dyn JobSink>,
+    ) -> Self {
+        Self::with_github(data_dir, store, settings, jobs, Github::new())
+    }
+}
+
+impl<G: CmdRun> ContextService<G> {
+    pub fn with_github(
+        data_dir: PathBuf,
+        store: Rc<Store>,
+        settings: Rc<RefCell<Settings>>,
+        jobs: Rc<dyn JobSink>,
+        github: Github<G>,
+    ) -> Self {
+        Self {
+            data_dir,
+            store,
+            settings,
+            jobs,
+            git: ContextGit::new(),
+            github,
+            notes: Arc::new(RwLock::new(HashMap::new())),
+            keys: RefCell::new(HashMap::new()),
+            sync: RefCell::new(HashMap::new()),
+            locks: RefCell::new(HashMap::new()),
+            login: RefCell::new(None),
+        }
+    }
+
+    /// The note cache, by project path. Agents' run options read it.
+    pub fn notes(&self) -> Arc<RwLock<HashMap<String, ContextNote>>> {
+        Arc::clone(&self.notes)
+    }
+
+    fn context_root(&self) -> PathBuf {
+        self.data_dir.join("context")
+    }
+
+    /// Where `repo`'s clone lives: `<data>/context/<owner>__<name>`.
+    pub fn clone_dir(&self, repo: &str) -> PathBuf {
+        self.context_root().join(repo.replacen('/', "__", 1))
+    }
+
+    fn repos(&self) -> Vec<String> {
+        self.settings.borrow().prefs().context_repos
+    }
+
+    fn set_repos(&self, repos: Vec<String>) -> Result<(), AppError> {
+        self.settings
+            .borrow_mut()
+            .set_prefs(&serde_json::json!({ "contextRepos": repos }))
+            .map(drop)
+            .map_err(|err| AppError::message(err.to_string()))
+    }
+
+    fn project_settings(&self, project: &str) -> ProjectContextSettings {
+        self.store.get_project_context(project).unwrap_or_default()
+    }
+
+    /// The project's own linked repo, else the default.
+    fn repo_for(&self, project: &str) -> Option<String> {
+        let repos = self.repos();
+        self.project_settings(project)
+            .repo
+            .filter(|repo| repos.contains(repo))
+            .or_else(|| repos.first().cloned())
+    }
+
+    async fn key(&self, project: &str) -> String {
+        if let Some(key) = self.keys.borrow().get(project) {
+            return key.clone();
+        }
+        let origin = self.git.origin_url(Path::new(project)).await;
+        let folder = Path::new(project)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let key = project_key(origin.as_deref(), &folder);
+        self.keys
+            .borrow_mut()
+            .insert(project.to_string(), key.clone());
+        key
+    }
+
+    fn dir_for(&self, repo: &str, key: &str) -> PathBuf {
+        key.split('/')
+            .fold(self.clone_dir(repo).join("projects"), |dir, part| {
+                dir.join(part)
+            })
+    }
+
+    /// The project's folder in its context repo's clone.
+    pub async fn project_dir(&self, project: &str) -> Option<PathBuf> {
+        let repo = self.repo_for(project)?;
+        let key = self.key(project).await;
+        Some(self.dir_for(&repo, &key))
+    }
+
+    fn lock(&self, repo: &str) -> Rc<tokio::sync::Mutex<()>> {
+        Rc::clone(self.locks.borrow_mut().entry(repo.to_string()).or_default())
+    }
+
+    fn record(&self, repo: &str, result: Result<(), String>) {
+        let mut sync = self.sync.borrow_mut();
+        let state = sync.entry(repo.to_string()).or_default();
+        match result {
+            Ok(()) => {
+                state.last_sync = Some(now_ms());
+                state.last_error = None;
+            }
+            Err(err) => state.last_error = Some(err),
+        }
+    }
+
+    /// Commit and push `repo`'s clone. The caller holds the repo's lock.
+    async fn save_repo(&self, repo: &str, key: &str) {
+        let clone = self.clone_dir(repo);
+        scaffold(&clone);
+        let result = self
+            .git
+            .save(&clone, &format!("Update context for {key}"))
+            .await
+            .map_err(|err| err.to_string());
+        self.record(repo, result);
+    }
+
+    /// Re-read the project's entries: rewrite `index.md` and the note cache.
+    pub async fn refresh(&self, project: &str) {
+        let Some(dir) = self.project_dir(project).await else {
+            self.drop_note(project);
+            return;
+        };
+        let entries = read_entries(&dir);
+        if !entries.is_empty() {
+            let _ = std::fs::write(
+                dir.join("index.md"),
+                index_lines(&entries).join("\n") + "\n",
+            );
+        }
+        let text = note_text(&dir.to_string_lossy(), &entries);
+        if text.is_empty() {
+            self.drop_note(project);
+            return;
+        }
+        let note = ContextNote {
+            text,
+            dir: dir.to_string_lossy().into_owned(),
+            extra: self.project_settings(project).folders,
+        };
+        if let Ok(mut notes) = self.notes.write() {
+            notes.insert(project.to_string(), note);
+        }
+    }
+
+    fn drop_note(&self, project: &str) {
+        if let Ok(mut notes) = self.notes.write() {
+            notes.remove(project);
+        }
+    }
+
+    /// Save a decision the Lead settled in chat `chat_id`; `replaces` overwrites that decision.
+    pub async fn save_decision(
+        &self,
+        project: &str,
+        chat_id: &str,
+        title: &str,
+        decision: &str,
+        why: Option<&str>,
+        replaces: Option<&str>,
+    ) -> Result<SavedContext, AppError> {
+        let title: String = title.trim().chars().take(TITLE_MAX).collect();
+        let decision = decision.trim();
+        if title.is_empty() || decision.is_empty() {
+            return Err(AppError::message("A decision needs a title and its text."));
+        }
+        let repo = self
+            .repo_for(project)
+            .ok_or_else(|| AppError::message(NO_REPO))?;
+        let key = self.key(project).await;
+        let entries = self.dir_for(&repo, &key).join("entries");
+        let lock = self.lock(&repo);
+        let _guard = lock.lock().await;
+        let slug = match replaces {
+            Some(slug) => {
+                if !is_slug(slug)
+                    || !slug.starts_with("decision-")
+                    || !entries.join(format!("{slug}.md")).is_file()
+                {
+                    return Err(AppError::message(
+                        "replaces must be the slug of a saved decision.",
+                    ));
+                }
+                slug.to_string()
+            }
+            None => new_slug(EntryKind::Decision, &title, |slug| {
+                entries.join(format!("{slug}.md")).exists()
+            }),
+        };
+        let mut summary = decision.to_string();
+        if let Some(why) = why.map(str::trim).filter(|why| !why.is_empty()) {
+            summary.push_str("\n\nWhy: ");
+            summary.push_str(why);
+        }
+        let entry = Entry {
+            slug: slug.clone(),
+            kind: EntryKind::Decision,
+            title: title.clone(),
+            line: first_sentence(decision).chars().take(LINE_MAX).collect(),
+            summary: summary.chars().take(SUMMARY_MAX).collect(),
+            path: None,
+            outside: None,
+            computer: None,
+            hash: None,
+            source: format!("chat:{chat_id}"),
+            updated: today(),
+        };
+        std::fs::create_dir_all(&entries).map_err(io)?;
+        std::fs::write(entries.join(format!("{slug}.md")), render_entry(&entry)).map_err(io)?;
+        self.save_repo(&repo, &key).await;
+        drop(_guard);
+        self.refresh(project).await;
+        Ok(SavedContext { slug, title })
+    }
+
+    /// Delete one entry, for Undo.
+    pub async fn undo(&self, project: &str, slug: &str) -> Result<(), AppError> {
+        if !is_slug(slug) {
+            return Err(AppError::message("That is not a context entry."));
+        }
+        let repo = self
+            .repo_for(project)
+            .ok_or_else(|| AppError::message(NO_REPO))?;
+        let key = self.key(project).await;
+        let file = self
+            .dir_for(&repo, &key)
+            .join("entries")
+            .join(format!("{slug}.md"));
+        let lock = self.lock(&repo);
+        let guard = lock.lock().await;
+        if file.is_file() {
+            std::fs::remove_file(&file).map_err(io)?;
+        }
+        self.save_repo(&repo, &key).await;
+        drop(guard);
+        self.refresh(project).await;
+        Ok(())
+    }
+
+    /// The open project's part of the status; `None` without a project.
+    pub async fn project_status(&self, project: &str) -> Option<ProjectContextStatus> {
+        if project.is_empty() {
+            return None;
+        }
+        let key = self.key(project).await;
+        let dir = self.project_dir(project).await;
+        Some(ProjectContextStatus {
+            key,
+            entries: dir
+                .as_deref()
+                .map(read_entries)
+                .map_or(0, |list| list.len()),
+            dir: dir
+                .map(|dir| dir.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            settings: self.project_settings(project),
+            scanning: false,
+        })
+    }
+
+    pub async fn status(&self, project: &str) -> ContextStatus {
+        let github = self.github.available().await;
+        if github && self.login.borrow().is_none() {
+            let login = self.github.login().await;
+            *self.login.borrow_mut() = login;
+        }
+        let project = self.project_status(project).await;
+        let repos = self.repos();
+        let sync = self.sync.borrow().clone();
+        let login = self.login.borrow().clone();
+        ContextStatus {
+            github,
+            login,
+            repos: repos
+                .iter()
+                .enumerate()
+                .map(|(index, repo)| {
+                    let state = sync.get(repo).cloned().unwrap_or_default();
+                    ContextRepoStatus {
+                        name_with_owner: repo.clone(),
+                        is_default: index == 0,
+                        last_sync: state.last_sync,
+                        last_error: state.last_error,
+                    }
+                })
+                .collect(),
+            project,
+        }
+    }
+
+    /// Create a private repo, or check that an existing one is private, then clone and link it.
+    pub async fn link(&self, name_with_owner: &str, create: bool) -> Result<(), AppError> {
+        if !is_repo_name(name_with_owner) {
+            return Err(AppError::message(BAD_NAME));
+        }
+        if create {
+            self.github
+                .create_private(name_with_owner)
+                .await
+                .map_err(|err| AppError::message(err.to_string()))?;
+        } else if !self
+            .github
+            .is_private(name_with_owner)
+            .await
+            .map_err(|err| AppError::message(err.to_string()))?
+        {
+            return Err(AppError::message(PUBLIC));
+        }
+        let clone = self.clone_dir(name_with_owner);
+        if !clone.exists() {
+            std::fs::create_dir_all(self.context_root()).map_err(io)?;
+            self.github
+                .clone_to(name_with_owner, &clone)
+                .await
+                .map_err(|err| AppError::message(err.to_string()))?;
+        }
+        let mut repos = self.repos();
+        if !repos.iter().any(|repo| repo == name_with_owner) {
+            repos.push(name_with_owner.to_string());
+            self.set_repos(repos)?;
+        }
+        let lock = self.lock(name_with_owner);
+        let _guard = lock.lock().await;
+        self.save_repo(name_with_owner, "setup").await;
+        Ok(())
+    }
+
+    /// Forget a repo and delete its clone on this computer. The repo on GitHub stays.
+    pub fn unlink(&self, name_with_owner: &str) -> Result<(), AppError> {
+        if !is_repo_name(name_with_owner) {
+            return Err(AppError::message(BAD_NAME));
+        }
+        let mut repos = self.repos();
+        repos.retain(|repo| repo != name_with_owner);
+        self.set_repos(repos)?;
+        let clone = self.clone_dir(name_with_owner);
+        if clone.exists() {
+            let root = self.context_root().canonicalize().map_err(io)?;
+            let target = clone.canonicalize().map_err(io)?;
+            if target == root || !target.starts_with(&root) {
+                return Err(AppError::message(
+                    "That clone is not in Legate's context folder.",
+                ));
+            }
+            std::fs::remove_dir_all(&target).map_err(io)?;
+        }
+        if let Ok(mut notes) = self.notes.write() {
+            notes.clear();
+        }
+        Ok(())
+    }
+
+    /// Put a linked repo first, so projects without their own choice use it.
+    pub fn make_default(&self, name_with_owner: &str) -> Result<(), AppError> {
+        let mut repos = self.repos();
+        let Some(at) = repos.iter().position(|repo| repo == name_with_owner) else {
+            return Err(AppError::message("That repo is not linked."));
+        };
+        let repo = repos.remove(at);
+        repos.insert(0, repo);
+        self.set_repos(repos)
+    }
+
+    /// Save the project's context settings and rebuild its note.
+    pub async fn set_project(
+        &self,
+        project: &str,
+        mut settings: ProjectContextSettings,
+    ) -> Result<(), AppError> {
+        if project.is_empty() {
+            return Err(AppError::message("Open a project first."));
+        }
+        if let Some(repo) = &settings.repo
+            && !self.repos().contains(repo)
+        {
+            return Err(AppError::message("That repo is not linked."));
+        }
+        settings.folders.dedup();
+        if settings.folders.len() > FOLDERS_MAX {
+            return Err(AppError::message(format!(
+                "A project can have at most {FOLDERS_MAX} extra folders."
+            )));
+        }
+        if let Some(missing) = settings
+            .folders
+            .iter()
+            .find(|folder| !Path::new(folder).is_dir())
+        {
+            return Err(AppError::message(format!("{missing} is not a folder.")));
+        }
+        self.store
+            .set_project_context(project, &settings)
+            .map_err(|err| AppError::message(err.to_string()))?;
+        self.refresh(project).await;
+        Ok(())
+    }
+
+    /// Pull every linked repo, then rebuild the open project's note from what came in.
+    pub async fn startup_pull(&self, project: &str) {
+        for repo in self.repos() {
+            let clone = self.clone_dir(&repo);
+            if !clone.is_dir() {
+                self.record(&repo, Err("Not cloned on this computer.".into()));
+                continue;
+            }
+            let lock = self.lock(&repo);
+            let _guard = lock.lock().await;
+            let result = self.git.pull(&clone).await.map_err(|err| err.to_string());
+            self.record(&repo, result);
+        }
+        if !project.is_empty() {
+            self.refresh(project).await;
+        }
+    }
+}
+
+/// Write the repo's README and `.gitignore` when they are missing.
+fn scaffold(clone: &Path) {
+    for (name, text) in [("README.md", README), (".gitignore", GITIGNORE)] {
+        let path = clone.join(name);
+        if !path.exists() {
+            let _ = std::fs::write(path, text);
+        }
+    }
+}
+
+/// The entries in `dir/entries`, skipping files that are not Legate's.
+fn read_entries(dir: &Path) -> Vec<Entry> {
+    let Ok(items) = std::fs::read_dir(dir.join("entries")) else {
+        return Vec::new();
+    };
+    items
+        .flatten()
+        .filter_map(|item| {
+            let path = item.path();
+            let slug = path.file_stem()?.to_str()?.to_string();
+            if path.extension()? != "md" || !is_slug(&slug) {
+                return None;
+            }
+            parse_entry(&slug, &std::fs::read_to_string(&path).ok()?)
+        })
+        .collect()
+}
+
+fn first_sentence(text: &str) -> String {
+    let line = text.lines().next().unwrap_or("").trim();
+    match line.find(". ") {
+        Some(at) => line[..=at].to_string(),
+        None => line.to_string(),
+    }
+}
+
+fn io(err: std::io::Error) -> AppError {
+    AppError::message(err.to_string())
+}
+
+fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+    use std::rc::Rc;
+
+    use legate_core::{JobRecord, ProjectContextSettings, Settings};
+    use legate_git::{CmdOut, CmdRun, FnRun, Github, ProcessRun};
+    use legate_lead::{JobRequest, JobSink, LeadError};
+    use legate_store::Store;
+
+    use super::*;
+
+    #[derive(Default)]
+    pub(super) struct FakeJobs {
+        pub submitted: RefCell<Vec<JobRequest>>,
+    }
+
+    impl JobSink for FakeJobs {
+        fn submit(&self, request: JobRequest) -> Result<JobRecord, LeadError> {
+            let id = format!("job{}", self.submitted.borrow().len() + 1);
+            self.submitted.borrow_mut().push(request.clone());
+            Ok(job_record(&id, &request.prompt, request.routine, ""))
+        }
+        fn list(&self) -> Vec<JobRecord> {
+            Vec::new()
+        }
+        fn get(&self, _id: &str) -> Option<JobRecord> {
+            None
+        }
+        fn cancel(&self, _id: &str) -> Result<(), LeadError> {
+            Ok(())
+        }
+        fn on_update(&self, _callback: Rc<dyn Fn(JobRecord)>) -> Box<dyn FnOnce()> {
+            Box::new(|| {})
+        }
+    }
+
+    pub(super) fn job_record(
+        id: &str,
+        prompt: &str,
+        routine: Option<String>,
+        output: &str,
+    ) -> JobRecord {
+        JobRecord {
+            id: id.to_string(),
+            job_type: legate_core::JobType::Planning,
+            prompt: prompt.to_string(),
+            provider: None,
+            status: legate_core::JobStatus::Done,
+            output: output.to_string(),
+            failed_over: Vec::new(),
+            steps: None,
+            steps_dropped: None,
+            model: None,
+            reason: None,
+            edit: None,
+            access: Some(legate_core::JobAccess::Read),
+            change: None,
+            group: None,
+            lead_message: None,
+            routine,
+            title: None,
+            session_id: None,
+            goal: None,
+            base: None,
+            error: None,
+            owner_id: None,
+            heartbeat_at: None,
+            cancel_requested: None,
+            extra: Default::default(),
+        }
+    }
+
+    pub(super) fn git(dir: &Path, args: &[&str]) {
+        let ok = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .expect("git")
+            .success();
+        assert!(ok, "git {args:?} in {}", dir.display());
+    }
+
+    fn identify(dir: &Path) {
+        git(dir, &["config", "user.name", "test"]);
+        git(dir, &["config", "user.email", "test@example.invalid"]);
+        git(dir, &["config", "commit.gpgsign", "false"]);
+        git(dir, &["config", "core.autocrlf", "false"]);
+    }
+
+    pub(super) struct Fixture<G: CmdRun = ProcessRun> {
+        pub root: PathBuf,
+        pub service: ContextService<G>,
+        pub jobs: Rc<FakeJobs>,
+        pub project: String,
+    }
+
+    impl<G: CmdRun> Drop for Fixture<G> {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    impl<G: CmdRun> Fixture<G> {
+        /// A bare remote with one commit, cloned where `repo`'s clone belongs.
+        pub fn remote_for(&self, repo: &str) {
+            let name = repo.replace('/', "_");
+            let seed = self.root.join(format!("seed-{name}"));
+            fs::create_dir_all(&seed).expect("mkdir");
+            git(&seed, &["init", "-b", "main"]);
+            identify(&seed);
+            fs::write(seed.join("README.md"), "context\n").expect("write");
+            git(&seed, &["add", "README.md"]);
+            git(&seed, &["commit", "-q", "-m", "init"]);
+            let remote = self.root.join(format!("{name}.git"));
+            git(
+                &self.root,
+                &["init", "--bare", "-b", "main", &remote.to_string_lossy()],
+            );
+            git(
+                &seed,
+                &["remote", "add", "origin", &remote.to_string_lossy()],
+            );
+            git(&seed, &["push", "-q", "-u", "origin", "main"]);
+            let clone = self.service.clone_dir(repo);
+            fs::create_dir_all(clone.parent().expect("parent")).expect("mkdir");
+            git(
+                &self.root,
+                &[
+                    "clone",
+                    "-q",
+                    &remote.to_string_lossy(),
+                    &clone.to_string_lossy(),
+                ],
+            );
+            identify(&clone);
+        }
+
+        pub fn remote(&self, repo: &str) -> PathBuf {
+            self.root.join(format!("{}.git", repo.replace('/', "_")))
+        }
+
+        pub fn entry(&self, repo: &str, slug: &str) -> PathBuf {
+            self.service
+                .clone_dir(repo)
+                .join("projects/github.com/acme/shop/entries")
+                .join(format!("{slug}.md"))
+        }
+    }
+
+    pub(super) fn fixture_with<G: CmdRun>(github: Github<G>) -> Fixture<G> {
+        let root = std::env::temp_dir().join(format!("legate-context-{}", uuid::Uuid::new_v4()));
+        let data = root.join("data");
+        fs::create_dir_all(&data).expect("mkdir");
+        let settings = Rc::new(RefCell::new(Settings::open(data.join("settings.json"))));
+        settings
+            .borrow_mut()
+            .set_prefs(&serde_json::json!({"contextRepos": ["acme/notes"]}))
+            .expect("prefs");
+        let jobs = Rc::new(FakeJobs::default());
+        let store = Rc::new(Store::open(":memory:").expect("store"));
+        let service = ContextService::with_github(
+            data,
+            store,
+            settings,
+            Rc::clone(&jobs) as Rc<dyn JobSink>,
+            github,
+        );
+        let project = root.join("shop");
+        fs::create_dir_all(&project).expect("mkdir");
+        git(&project, &["init", "-q", "-b", "main"]);
+        identify(&project);
+        git(
+            &project,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://github.com/acme/shop.git",
+            ],
+        );
+        let fixture = Fixture {
+            root,
+            service,
+            jobs,
+            project: project.to_string_lossy().into_owned(),
+        };
+        fixture.remote_for("acme/notes");
+        fixture
+    }
+
+    pub(super) fn fixture() -> Fixture {
+        fixture_with(Github::new())
+    }
+
+    #[tokio::test]
+    async fn a_saved_decision_writes_an_entry_updates_the_note_and_pushes() {
+        let f = fixture();
+        let saved = f
+            .service
+            .save_decision(
+                &f.project,
+                "c1",
+                "Prices include VAT",
+                "Prices include VAT. Always.",
+                Some("The law says so"),
+                None,
+            )
+            .await
+            .expect("saved");
+        assert_eq!(saved.slug, "decision-prices-include-vat");
+        assert_eq!(saved.title, "Prices include VAT");
+        let note = f
+            .service
+            .notes()
+            .read()
+            .expect("notes")
+            .get(&f.project)
+            .cloned()
+            .expect("note");
+        assert!(note.text.contains("- Decision ("), "{}", note.text);
+        assert!(Path::new(&note.dir).ends_with("projects/github.com/acme/shop"));
+        let check = f.root.join("check");
+        git(
+            &f.root,
+            &[
+                "clone",
+                "-q",
+                &f.remote("acme/notes").to_string_lossy(),
+                &check.to_string_lossy(),
+            ],
+        );
+        let text = fs::read_to_string(
+            check.join("projects/github.com/acme/shop/entries/decision-prices-include-vat.md"),
+        )
+        .expect("pushed");
+        let text = text.replace("\r\n", "\n");
+        assert!(
+            text.contains("source: chat:c1")
+                && text.contains("\nPrices include VAT.\n")
+                && text.contains("Why: The law says so"),
+            "{text}"
+        );
+        assert!(check.join(".gitignore").exists());
+        assert!(
+            !check
+                .join("projects/github.com/acme/shop/index.md")
+                .exists()
+        );
+    }
+
+    #[tokio::test]
+    async fn replaces_overwrites_the_named_decision() {
+        let f = fixture();
+        let first = f
+            .service
+            .save_decision(&f.project, "c1", "Rounding", "Round up.", None, None)
+            .await
+            .expect("first");
+        let second = f
+            .service
+            .save_decision(
+                &f.project,
+                "c2",
+                "Rounding rule",
+                "Round half to even.",
+                None,
+                Some(&first.slug),
+            )
+            .await
+            .expect("second");
+        assert_eq!(second.slug, first.slug);
+        let text = fs::read_to_string(f.entry("acme/notes", &first.slug)).expect("entry");
+        assert!(text.contains("Round half to even.") && !text.contains("Round up."));
+        assert!(
+            f.service
+                .save_decision(&f.project, "c3", "X", "Y.", None, Some("decision-missing"))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn undo_refuses_a_slug_with_path_parts() {
+        let f = fixture();
+        let saved = f
+            .service
+            .save_decision(&f.project, "c1", "Keep it", "Keep it.", None, None)
+            .await
+            .expect("saved");
+        let project_dir = f.service.project_dir(&f.project).await.expect("dir");
+        fs::write(project_dir.join("sentinel.md"), "keep").expect("write");
+        for slug in ["../sentinel", "a/b", "..", "../../x", ""] {
+            assert!(f.service.undo(&f.project, slug).await.is_err(), "{slug}");
+        }
+        assert!(project_dir.join("sentinel.md").exists());
+        f.service.undo(&f.project, &saved.slug).await.expect("undo");
+        assert!(!f.entry("acme/notes", &saved.slug).exists());
+        assert!(
+            f.service
+                .notes()
+                .read()
+                .expect("notes")
+                .get(&f.project)
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn unlink_only_removes_the_clone_inside_the_context_folder() {
+        let f = fixture();
+        let context = f.root.join("data/context");
+        fs::write(context.join("keep.txt"), "keep").expect("write");
+        fs::write(f.root.join("data/other.txt"), "keep").expect("write");
+        assert!(f.service.unlink("../x").is_err());
+        f.service.unlink("acme/notes").expect("unlink");
+        assert!(!f.service.clone_dir("acme/notes").exists());
+        assert!(context.join("keep.txt").exists() && f.root.join("data/other.txt").exists());
+        assert!(f.remote("acme/notes").exists());
+        assert!(f.service.settings.borrow().prefs().context_repos.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_project_switched_to_another_repo_starts_empty_and_the_old_entries_stay() {
+        let f = fixture();
+        let saved = f
+            .service
+            .save_decision(&f.project, "c1", "Keep it", "Keep it.", None, None)
+            .await
+            .expect("saved");
+        f.service
+            .settings
+            .borrow_mut()
+            .set_prefs(&serde_json::json!({"contextRepos": ["acme/notes", "acme/other"]}))
+            .expect("prefs");
+        f.remote_for("acme/other");
+        f.service
+            .set_project(
+                &f.project,
+                ProjectContextSettings {
+                    repo: Some("acme/other".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("set");
+        let status = f.service.project_status(&f.project).await.expect("status");
+        assert_eq!(status.entries, 0);
+        assert!(status.dir.contains("acme__other"));
+        assert!(f.entry("acme/notes", &saved.slug).exists());
+        assert!(
+            f.service
+                .notes()
+                .read()
+                .expect("notes")
+                .get(&f.project)
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn link_refuses_a_public_repo() {
+        let github = Github::with(
+            FnRun::new(|_command, _args, _cwd| {
+                std::future::ready(CmdOut::ok("{\"isPrivate\":false}\n"))
+            }),
+            || "000000".to_string(),
+        );
+        let f = fixture_with(github);
+        let err = f
+            .service
+            .link("acme/open", false)
+            .await
+            .expect_err("public");
+        assert!(err.to_string().contains("public"), "{err}");
+        assert!(!f.service.clone_dir("acme/open").exists());
+        assert_eq!(
+            f.service.settings.borrow().prefs().context_repos,
+            ["acme/notes"]
+        );
+    }
+}

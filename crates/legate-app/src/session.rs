@@ -306,6 +306,8 @@ pub(crate) struct World {
     pub goals: Rc<Goals>,
     pub triggers: Rc<TriggerService>,
     pub routines: Rc<Routines>,
+    #[allow(dead_code)] // Until the context commands read it.
+    pub context: Rc<crate::context::ContextService>,
     pub setup_tracker: Rc<RefCell<SetupTracker>>,
     pub terms: PtyHost,
     pub claude: Arc<ClaudeAdapter>,
@@ -553,6 +555,17 @@ async fn boot(
         Rc::new(move || routine_project.borrow().clone()),
         None,
     ));
+    let context = Rc::new(crate::context::ContextService::new(
+        data_dir.clone(),
+        Rc::clone(&store),
+        Rc::clone(&settings),
+        Rc::clone(&jobs),
+    ));
+    {
+        let context = Rc::clone(&context);
+        let open = project.borrow().clone();
+        tokio::task::spawn_local(async move { context.startup_pull(&open).await });
+    }
 
     let backend = Arc::new(AppBackend::new(tx.clone(), project.borrow().clone()));
     let bridge = start_bridge(orchestrator_tools(backend, ToolConfig { propose: true }))
@@ -947,6 +960,7 @@ async fn boot(
         goals,
         triggers,
         routines,
+        context,
         setup_tracker,
         terms,
         codex,

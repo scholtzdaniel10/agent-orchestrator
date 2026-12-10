@@ -9,6 +9,7 @@ description = "Legate main-process service: OrchestratorApi in Rust"
 [dependencies]
 async-trait = "0.1"
 base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 legate-bridge = { path = "../legate-bridge" }
 legate-computer = { path = "../legate-computer" }
 legate-core = { path = "../legate-core" }

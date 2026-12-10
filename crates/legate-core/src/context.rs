@@ -141,7 +141,7 @@ pub struct ContextStatus {
 /// The folder a project's context lives in: `host/owner/repo` from its origin, or
 /// `local/<folder name>` without one.
 pub fn project_key(origin: Option<&str>, folder_name: &str) -> String {
-    let local = || format!("local/{}", folder_name.trim().to_lowercase());
+    let local = || safe_key(&format!("local/{}", folder_name.trim()));
     let Some(url) = origin.map(str::trim).filter(|url| !url.is_empty()) else {
         return local();
     };
@@ -165,7 +165,34 @@ pub fn project_key(origin: Option<&str>, folder_name: &str) -> String {
     if host.is_empty() || path.is_empty() {
         return local();
     }
-    format!("{host}/{path}").to_lowercase()
+    safe_key(&format!("{host}/{path}"))
+}
+
+/// Lowercase, `/`-separated parts of only `[a-z0-9._-]`, none of them `.` or `..`, so the key
+/// is a path inside the context repo.
+fn safe_key(key: &str) -> String {
+    key.split('/')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let part: String = part
+                .to_lowercase()
+                .chars()
+                .map(|ch| {
+                    if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-') {
+                        ch
+                    } else {
+                        '-'
+                    }
+                })
+                .collect();
+            if matches!(part.as_str(), "." | "..") {
+                "_".to_string()
+            } else {
+                part
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 fn one_line(text: &str) -> String {
@@ -444,6 +471,19 @@ mod tests {
         assert_eq!(
             project_key(Some("ssh://git@github.com/acme/shop.git\n"), "x"),
             "github.com/acme/shop"
+        );
+    }
+
+    #[test]
+    fn project_key_never_leaves_its_folder() {
+        assert_eq!(
+            project_key(Some("https://evil.example/../../x"), "f"),
+            "evil.example/_/_/x"
+        );
+        assert_eq!(project_key(None, ".."), "local/_");
+        assert_eq!(
+            project_key(Some("https://h.example/a b/c?d"), "f"),
+            "h.example/a-b/c-d"
         );
     }
 
