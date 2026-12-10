@@ -76,6 +76,16 @@ pub struct NewJob {
     pub lead_message: Option<String>,
 }
 
+/// A decision the bridge has already checked: trimmed, non-empty and cut to its limits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewDecision {
+    pub title: String,
+    pub decision: String,
+    pub why: Option<String>,
+    /// The slug of a saved decision this one updates.
+    pub replaces: Option<String>,
+}
+
 /// Side effects of the lead tools.
 ///
 /// Object-safe and [`Send`] so the HTTP server can hold it on the multi-thread
@@ -90,6 +100,7 @@ pub struct NewJob {
 /// | `get_result` | [`get_job`](Self::get_job), [`wait_for_job`](Self::wait_for_job) |
 /// | `propose_jobs` | [`max_access`](Self::max_access), [`lead_turn`](Self::lead_turn), [`propose_jobs`](Self::propose_jobs) |
 /// | `approve` | [`lead_turn`](Self::lead_turn), [`ask_permission`](Self::ask_permission) |
+/// | `save_decision` | [`lead_turn`](Self::lead_turn), [`save_decision`](Self::save_decision) |
 #[async_trait]
 pub trait BridgeBackend: Send + Sync {
     /// Access ceiling for this call. The default is `read`.
@@ -162,4 +173,15 @@ pub trait BridgeBackend: Send + Sync {
         turn: String,
         proposal: LeadProposal,
     ) -> Result<ProposalStatus, BackendError>;
+
+    /// Save a decision to the project's context repo and show it on `turn`. The default
+    /// refuses, for backends without one.
+    #[allow(clippy::unused_async)]
+    async fn save_decision(
+        &self,
+        _turn: String,
+        _decision: NewDecision,
+    ) -> Result<legate_core::SavedContext, BackendError> {
+        Err(BackendError::new("This project has no context repo."))
+    }
 }

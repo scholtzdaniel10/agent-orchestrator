@@ -590,6 +590,37 @@ impl BridgeBackend for AppBackend {
         })
         .await
     }
+
+    async fn save_decision(
+        &self,
+        turn: String,
+        decision: legate_bridge::NewDecision,
+    ) -> Result<legate_core::SavedContext, BackendError> {
+        let project = self.project.clone();
+        self.ask(move |world| {
+            let lead = world.lead_sessions.borrow().get(&project).cloned();
+            let context = std::rc::Rc::clone(&world.context);
+            Box::pin(async move {
+                let lead =
+                    lead.ok_or_else(|| BackendError::new("project session is unavailable"))?;
+                let saved = context
+                    .save_decision(
+                        &project,
+                        &lead.chat_id().unwrap_or_default(),
+                        &decision.title,
+                        &decision.decision,
+                        decision.why.as_deref(),
+                        decision.replaces.as_deref(),
+                    )
+                    .await
+                    .map_err(|err| BackendError::new(err.to_string()))?;
+                lead.attach_saved_context(&turn, saved.clone())
+                    .map_err(|err| BackendError::new(err.to_string()))?;
+                Ok(saved)
+            })
+        })
+        .await
+    }
 }
 
 fn snapshot(worker: WorkerInfo) -> WorkerSnapshot {

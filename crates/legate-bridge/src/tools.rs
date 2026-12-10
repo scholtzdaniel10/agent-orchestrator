@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use time::format_description::FormatItem;
 use time::macros::format_description;
 
-use crate::backend::{BridgeBackend, NewJob, WorkerSnapshot};
+use crate::backend::{BridgeBackend, NewDecision, NewJob, WorkerSnapshot};
 use crate::error::ToolError;
 use crate::server::BridgeTool;
 
@@ -40,6 +40,13 @@ pub const SEND_JOB_DESCRIPTION: &str = "Hand one job to a worker and return its 
 pub const GET_STATUS_DESCRIPTION: &str = "Return every job on the board, oldest first, or one job when id is set. Includes jobs the user started directly. Prompts are cut to 120 characters. Outputs are not included.";
 /// Description of [`GET_RESULT`], byte-identical to `tools.ts`.
 pub const GET_RESULT_DESCRIPTION: &str = "Wait until a job is done or failed, or until the wait ends, then return its status and output (last 6000 characters). If it is still queued or running, the current status is returned so the caller can ask again.";
+/// `save_decision`
+pub const SAVE_DECISION: &str = "save_decision";
+/// Description of [`SAVE_DECISION`].
+pub const SAVE_DECISION_DESCRIPTION: &str = "Save a decision the person just settled about how this project should work (a choice, a rule or a constraint) to the project's context, so later agents follow it. Not for tasks or progress. Pass replaces with an entry's slug from the project context list to update that decision.";
+/// JSON schema for [`SAVE_DECISION`].
+pub const SAVE_DECISION_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["title","decision"],"properties":{"title":{"type":"string","minLength":1,"maxLength":80},"decision":{"type":"string","minLength":1,"maxLength":1500},"why":{"type":"string","maxLength":1000},"replaces":{"type":"string","maxLength":100}}}"#;
+
 /// Description of [`PROPOSE_JOBS`].
 pub const PROPOSE_JOBS_DESCRIPTION: &str = "Propose up to 4 jobs. The lead mode determines whether the plan starts immediately or waits for the person to press Run. Each job needs a short title (a few words), a type, an access level (read, edit or full; above the ceiling it is lowered), and a self-contained prompt, because the worker sees nothing else. Leave worker out to let the router choose, or name claude, cursor or grok. A job that must see or use a website or an app gets a computer: browser (Legate's own browser, in the background), visible-browser (the same, in a window the person can watch), virtual-desktop (a Linux desktop in the background) or my-desktop (the person's own screen, only if they allow it); url is where a browser starts. Call it once per turn with the whole plan and a one-line summary.";
 
@@ -131,6 +138,13 @@ pub fn orchestrator_tools(backend: Arc<dyn BridgeBackend>, config: ToolConfig) -
     ));
     if config.propose {
         tools.push(raw_tool(
+            SAVE_DECISION,
+            SAVE_DECISION_DESCRIPTION,
+            SAVE_DECISION_SCHEMA,
+            backend.clone(),
+            save_decision_tool,
+        ));
+        tools.push(raw_tool(
             APPROVE,
             APPROVE_DESCRIPTION,
             APPROVE_SCHEMA,
@@ -139,6 +153,46 @@ pub fn orchestrator_tools(backend: Arc<dyn BridgeBackend>, config: ToolConfig) -
         ));
     }
     tools
+}
+
+async fn save_decision_tool(
+    backend: Arc<dyn BridgeBackend>,
+    args: Map<String, Value>,
+) -> Result<Value, ToolError> {
+    reject_unknown(&args, &["title", "decision", "why", "replaces"])?;
+    let Some(turn) = backend.lead_turn().await else {
+        return Err(ToolError::new(
+            "save_decision only works during a lead turn",
+        ));
+    };
+    let text = |key: &str, max: usize| {
+        args.get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| js_prefix(value, max))
+    };
+    let Some(title) = text("title", 80) else {
+        return Err(ToolError::new("title must be a non-empty string"));
+    };
+    let Some(decision) = text("decision", 1500) else {
+        return Err(ToolError::new("decision must be a non-empty string"));
+    };
+    let saved = backend
+        .save_decision(
+            turn,
+            NewDecision {
+                title,
+                decision,
+                why: text("why", 1000),
+                replaces: text("replaces", 100),
+            },
+        )
+        .await?;
+    Ok(Value::String(format!(
+        "Saved to context as {}.",
+        saved.slug
+    )))
 }
 
 const MAX_APPROVAL_DETAIL: usize = 400;

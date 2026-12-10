@@ -834,3 +834,82 @@ async fn approve_answers_in_claudes_permission_shape_and_refuses_with_nobody_to_
     );
     bridge.close().await.unwrap();
 }
+
+async fn tool_text(bridge: &legate_bridge::Bridge, args: Value) -> (bool, String) {
+    let reply = rpc(
+        &client(),
+        bridge,
+        json!({"id": 1, "method": "tools/call", "params": {"name": "save_decision", "arguments": args}}),
+    )
+    .await;
+    let body = json_body(&reply);
+    let result = &body["result"];
+    (
+        result["isError"] == json!(true),
+        result["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn save_decision_needs_a_lead_turn() {
+    let fake = Fake::new();
+    let bridge = start_orch(Arc::clone(&fake), ToolConfig { propose: true }).await;
+    let (failed, text) = tool_text(
+        &bridge,
+        json!({"title": "VAT", "decision": "Prices include VAT."}),
+    )
+    .await;
+    assert!(failed);
+    assert!(text.contains("only works during a lead turn"), "{text}");
+    assert!(fake.decisions().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn save_decision_passes_fields_and_returns_the_slug() {
+    let fake = Fake::new();
+    fake.set_lead_turn(Some("m1".to_string()));
+    let bridge = start_orch(Arc::clone(&fake), ToolConfig { propose: true }).await;
+    let (failed, text) = tool_text(
+        &bridge,
+        json!({"title": " Prices include VAT ", "decision": "Prices include VAT.", "why": "The law", "replaces": "decision-old"}),
+    )
+    .await;
+    assert!(!failed, "{text}");
+    assert_eq!(text, "Saved to context as decision-prices-include-vat.");
+    let decisions = fake.decisions();
+    assert_eq!(decisions.len(), 1);
+    let (turn, decision) = &decisions[0];
+    assert_eq!(turn, "m1");
+    assert_eq!(decision.title, "Prices include VAT");
+    assert_eq!(decision.decision, "Prices include VAT.");
+    assert_eq!(decision.why.as_deref(), Some("The law"));
+    assert_eq!(decision.replaces.as_deref(), Some("decision-old"));
+    let (failed, text) = tool_text(&bridge, json!({"title": "  ", "decision": "x"})).await;
+    assert!(failed && text.contains("title"), "{text}");
+    let (failed, _) = tool_text(&bridge, json!({"title": "t", "decision": "x", "extra": 1})).await;
+    assert!(failed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn save_decision_is_only_offered_with_propose() {
+    let fake = Fake::new();
+    let with = start_orch(Arc::clone(&fake), ToolConfig { propose: true }).await;
+    let listed = rpc(&client(), &with, json!({"id": 1, "method": "tools/list"})).await;
+    assert!(
+        listed
+            .text
+            .contains(legate_bridge::SAVE_DECISION_DESCRIPTION)
+    );
+    assert!(listed.text.contains(legate_bridge::SAVE_DECISION_SCHEMA));
+    let without = start_orch(Arc::clone(&fake), ToolConfig { propose: false }).await;
+    let listed = rpc(
+        &client(),
+        &without,
+        json!({"id": 1, "method": "tools/list"}),
+    )
+    .await;
+    assert!(!listed.text.contains("\"name\":\"save_decision\""));
+}

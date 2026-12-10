@@ -209,6 +209,7 @@ struct Inner {
     max_running: usize,
     released: bool,
     proposals: Vec<(String, LeadProposal)>,
+    decisions: Vec<(String, legate_bridge::NewDecision)>,
 }
 
 /// Records tool side effects and plays back scripted job results.
@@ -229,6 +230,7 @@ impl Fake {
                 max_running: usize::MAX,
                 released: false,
                 proposals: Vec::new(),
+                decisions: Vec::new(),
             }),
             notify: Notify::new(),
         })
@@ -301,6 +303,10 @@ impl Fake {
 
     pub fn proposals(&self) -> Vec<(String, LeadProposal)> {
         lock(&self.inner).proposals.clone()
+    }
+
+    pub fn decisions(&self) -> Vec<(String, legate_bridge::NewDecision)> {
+        lock(&self.inner).decisions.clone()
     }
 
     fn lookup(&self, id: &str) -> Option<JobRecord> {
@@ -426,6 +432,19 @@ impl BridgeBackend for Fake {
     ) -> Result<ProposalStatus, BackendError> {
         lock(&self.inner).proposals.push((turn, proposal));
         Ok(ProposalStatus::Waiting)
+    }
+
+    async fn save_decision(
+        &self,
+        turn: String,
+        decision: legate_bridge::NewDecision,
+    ) -> Result<legate_core::SavedContext, BackendError> {
+        let title = decision.title.clone();
+        lock(&self.inner).decisions.push((turn, decision));
+        Ok(legate_core::SavedContext {
+            slug: "decision-prices-include-vat".to_string(),
+            title,
+        })
     }
 }
 

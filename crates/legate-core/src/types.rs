@@ -474,6 +474,24 @@ impl LeadMessage {
     pub const APPROVALS: &'static str = "approvals";
     /// Key in [`LeadMessage::extra`] naming the message whose jobs a report is about.
     pub const REPORT_FOR: &'static str = "reportFor";
+    /// Key in [`LeadMessage::extra`] holding the decisions the turn saved to the project's
+    /// context.
+    pub const SAVED_CONTEXT: &'static str = "savedContext";
+
+    pub fn saved_context(&self) -> Vec<crate::context::SavedContext> {
+        self.extra
+            .get(Self::SAVED_CONTEXT)
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn set_saved_context(&mut self, saved: &[crate::context::SavedContext]) {
+        if saved.is_empty() {
+            self.extra.remove(Self::SAVED_CONTEXT);
+        } else if let Ok(value) = serde_json::to_value(saved) {
+            self.extra.insert(Self::SAVED_CONTEXT.to_string(), value);
+        }
+    }
 
     /// The message whose jobs this report is about.
     pub fn report_for(&self) -> Option<&str> {

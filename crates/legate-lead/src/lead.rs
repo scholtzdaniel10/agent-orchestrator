@@ -8,7 +8,7 @@ use std::time::Instant;
 use legate_core::{
     ApprovalStatus, Coupling, JobAccess, JobRecord, JobStatus, LeadApproval, LeadChat, LeadMessage,
     LeadMessageKind, LeadMode, LeadProposal, LeadRole, LeadStatus, ProposalStatus, ProposedJob,
-    ProviderId, RouterRules, RunOptions, needs_usage_credits, plan_of,
+    ProviderId, RouterRules, RunOptions, SavedContext, needs_usage_credits, plan_of,
 };
 use legate_router::{headroom, rest_after_limit};
 use legate_store::{ChatRow, NewWindow, RunOutcome, RunRow, Store};
@@ -347,6 +347,43 @@ impl Lead {
 
     pub fn view_chat(&self) -> Option<String> {
         self.state.borrow().view_chat_id.clone()
+    }
+
+    /// The chat this Lead's turns run in.
+    pub fn chat_id(&self) -> Option<String> {
+        self.state.borrow().chat_id.clone()
+    }
+
+    /// Show a decision the turn saved to the project's context under its message.
+    pub fn attach_saved_context(&self, turn: &str, saved: SavedContext) -> Result<(), LeadError> {
+        {
+            let mut state = self.state.borrow_mut();
+            let message = state
+                .history
+                .iter_mut()
+                .find(|item| item.id == turn)
+                .ok_or_else(|| LeadError::message("that lead turn is not open"))?;
+            let mut list = message.saved_context();
+            list.retain(|item| item.slug != saved.slug);
+            list.push(saved);
+            message.set_saved_context(&list);
+        }
+        self.emit_id(turn);
+        Ok(())
+    }
+
+    /// Take an undone decision off its message.
+    pub fn forget_saved_context(&self, message_id: &str, slug: &str) {
+        {
+            let mut state = self.state.borrow_mut();
+            let Some(message) = state.history.iter_mut().find(|item| item.id == message_id) else {
+                return;
+            };
+            let mut list = message.saved_context();
+            list.retain(|item| item.slug != slug);
+            message.set_saved_context(&list);
+        }
+        self.emit_id(message_id);
     }
 
     pub fn attach_jobs(self: &Rc<Self>, jobs: Rc<dyn JobSink>) {

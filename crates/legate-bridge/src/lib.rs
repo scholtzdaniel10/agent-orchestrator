@@ -13,13 +13,14 @@ mod error;
 mod server;
 mod tools;
 
-pub use backend::{BackendError, BridgeBackend, NewJob, WorkerSnapshot};
+pub use backend::{BackendError, BridgeBackend, NewDecision, NewJob, WorkerSnapshot};
 pub use error::{BridgeError, ToolError};
 pub use legate_core::BridgeInfo;
 pub use server::{Bridge, BridgeTool, ToolContent, ToolReply, start_bridge};
 pub use tools::{
     APPROVE, GET_RESULT, GET_RESULT_DESCRIPTION, GET_RESULT_SCHEMA, GET_STATUS,
     GET_STATUS_DESCRIPTION, GET_STATUS_SCHEMA, LIST_WORKERS, LIST_WORKERS_DESCRIPTION,
-    LIST_WORKERS_SCHEMA, PROPOSE_JOBS, PROPOSE_JOBS_DESCRIPTION, PROPOSE_JOBS_SCHEMA, SEND_JOB,
-    SEND_JOB_DESCRIPTION, SEND_JOB_SCHEMA, ToolConfig, orchestrator_tools, proposed_jobs,
+    LIST_WORKERS_SCHEMA, PROPOSE_JOBS, PROPOSE_JOBS_DESCRIPTION, PROPOSE_JOBS_SCHEMA,
+    SAVE_DECISION, SAVE_DECISION_DESCRIPTION, SAVE_DECISION_SCHEMA, SEND_JOB, SEND_JOB_DESCRIPTION,
+    SEND_JOB_SCHEMA, ToolConfig, orchestrator_tools, proposed_jobs,
 };

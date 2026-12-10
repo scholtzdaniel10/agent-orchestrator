@@ -2959,3 +2959,47 @@ fn a_lead_turn_carries_its_projects_context() {
         .await;
     });
 }
+
+#[test]
+fn a_saved_decision_is_recorded_on_the_turns_message_and_forgotten_on_undo() {
+    drive(async {
+        let cursor = Lane::new(
+            ProviderId::Cursor,
+            vec![events(vec![
+                init("sess-1", None),
+                result(true, "ok", Some("sess-1"), 1.0, 1),
+            ])],
+        );
+        with_lead(&[cursor], LeadEnv::default(), |lead, _store| async move {
+            let reply = lead.send("prices include VAT, always").await.unwrap();
+            assert!(lead.chat_id().is_some());
+            let seen = Rc::new(RefCell::new(Vec::<LeadMessage>::new()));
+            let seen_cb = Rc::clone(&seen);
+            let _unsub = lead.on_update(Rc::new(move |message, _chat| {
+                seen_cb.borrow_mut().push(message)
+            }));
+            let saved = legate_core::SavedContext {
+                slug: "decision-prices-include-vat".to_string(),
+                title: "Prices include VAT".to_string(),
+            };
+            lead.attach_saved_context(&reply.id, saved.clone()).unwrap();
+            let message = lead.message(&reply.id).unwrap();
+            assert_eq!(message.saved_context(), vec![saved.clone()]);
+            assert!(message.extra.contains_key(LeadMessage::SAVED_CONTEXT));
+            assert_eq!(seen.borrow().last().unwrap().saved_context(), vec![saved]);
+            assert!(
+                lead.attach_saved_context(
+                    "missing",
+                    legate_core::SavedContext {
+                        slug: "x".into(),
+                        title: "x".into(),
+                    }
+                )
+                .is_err()
+            );
+            lead.forget_saved_context(&reply.id, "decision-prices-include-vat");
+            assert!(lead.message(&reply.id).unwrap().saved_context().is_empty());
+        })
+        .await;
+    });
+}
