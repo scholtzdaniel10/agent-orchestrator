@@ -8,6 +8,7 @@
 
 mod changes;
 mod cmd;
+mod context_repo;
 mod error;
 mod files;
 mod fresh;
@@ -22,6 +23,7 @@ mod worktrees;
 
 pub use changes::{ListedName, merge_listed_changes};
 pub use cmd::{CmdOut, CmdRun, FnRun, ProcessRun};
+pub use context_repo::ContextGit;
 pub use error::GitError;
 pub use files::{FILE_CHANGED, FileStat, FileSys, Files, NOT_UTF8, OUTSIDE_PROJECT, OsFs};
 pub use fresh::{EnvMap, merged_path, refresh_path, registry_path};

@@ -132,6 +132,78 @@ impl<R: CmdRun> Github<R> {
         Ok(target)
     }
 
+    /// Clone `name_with_owner` into exactly `target`, which must not exist yet.
+    pub async fn clone_to(&self, name_with_owner: &str, target: &Path) -> Result<(), GitError> {
+        assert_name(name_with_owner)?;
+        if target.exists() {
+            return Err(GitError::new(
+                "a folder with that name already exists there",
+            ));
+        }
+        self.gh_ok(vec![
+            "repo".into(),
+            "clone".into(),
+            name_with_owner.into(),
+            path_arg(target),
+        ])
+        .await
+        .map(drop)
+    }
+
+    /// Create `name_with_owner` on GitHub as a private repo.
+    pub async fn create_private(&self, name_with_owner: &str) -> Result<(), GitError> {
+        assert_name(name_with_owner)?;
+        self.gh_ok(vec![
+            "repo".into(),
+            "create".into(),
+            name_with_owner.into(),
+            "--private".into(),
+        ])
+        .await
+        .map(drop)
+    }
+
+    /// Whether `name_with_owner` is private.
+    pub async fn is_private(&self, name_with_owner: &str) -> Result<bool, GitError> {
+        assert_name(name_with_owner)?;
+        let out = self
+            .gh_ok(vec![
+                "repo".into(),
+                "view".into(),
+                name_with_owner.into(),
+                "--json".into(),
+                "isPrivate".into(),
+            ])
+            .await?;
+        serde_json::from_str::<Value>(&out)
+            .ok()
+            .and_then(|value| value.get("isPrivate").and_then(Value::as_bool))
+            .ok_or_else(|| GitError::new("could not tell whether that repo is private"))
+    }
+
+    /// The signed-in GitHub user.
+    pub async fn login(&self) -> Option<String> {
+        let out = self
+            .gh_ok(vec![
+                "api".into(),
+                "user".into(),
+                "--jq".into(),
+                ".login".into(),
+            ])
+            .await
+            .ok()?;
+        let login = out.trim();
+        (!login.is_empty()).then(|| login.to_string())
+    }
+
+    async fn gh_ok(&self, args: Vec<String>) -> Result<String, GitError> {
+        let result = self.run.run("gh".into(), args, None).await;
+        if result.code != 0 {
+            return Err(GitError::new(stderr_tail(&result.stderr)));
+        }
+        Ok(result.stdout)
+    }
+
     pub async fn create_pr(
         &self,
         cwd: &Path,
@@ -351,6 +423,8 @@ fn assert_name(name: &str) -> Result<(), GitError> {
         || !owner.chars().all(is_name_char)
         || !repo.chars().all(is_name_char)
         || repo.rsplit(['/', '\\']).next() != Some(repo)
+        || matches!(owner, "." | "..")
+        || matches!(repo, "." | "..")
     {
         return Err(invalid_name());
     }
@@ -365,7 +439,7 @@ fn invalid_name() -> GitError {
     GitError::new("invalid repository name")
 }
 
-fn stderr_tail(stderr: &str) -> String {
+pub(crate) fn stderr_tail(stderr: &str) -> String {
     let trimmed = stderr.trim();
     if utf16_len(trimmed) <= 500 {
         trimmed.to_string()

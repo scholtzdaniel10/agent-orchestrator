@@ -869,3 +869,50 @@ async fn a_failed_pr_create_says_the_branch_is_pushed() {
     );
     other_work_is_intact(&repo.project);
 }
+
+#[tokio::test]
+async fn is_private_reads_gh_json() {
+    let spy = Spy::new(|_command, _args, _cwd| ready(CmdOut::ok("{\"isPrivate\":false}\n")));
+    let client = Github::with(spy.clone(), || HEX.to_string());
+    assert_eq!(client.is_private("acme/notes").await.ok(), Some(false));
+    assert_eq!(
+        spy.calls(),
+        [at(
+            "gh",
+            &["repo", "view", "acme/notes", "--json", "isPrivate"],
+            None
+        )]
+    );
+    assert!(client.is_private("../x").await.is_err());
+}
+
+#[tokio::test]
+async fn create_private_passes_the_private_flag() {
+    let spy = Spy::new(|_command, _args, _cwd| ready(CmdOut::ok("")));
+    let client = Github::with(spy.clone(), || HEX.to_string());
+    client.create_private("acme/notes").await.expect("created");
+    assert_eq!(
+        spy.calls(),
+        [at(
+            "gh",
+            &["repo", "create", "acme/notes", "--private"],
+            None
+        )]
+    );
+}
+
+#[tokio::test]
+async fn login_is_the_trimmed_gh_user() {
+    let spy = Spy::new(|_command, _args, _cwd| ready(CmdOut::ok("octo\n")));
+    let client = Github::with(spy, || HEX.to_string());
+    assert_eq!(client.login().await.as_deref(), Some("octo"));
+}
+
+#[tokio::test]
+async fn clone_to_refuses_an_existing_folder() {
+    let temp = Temp::new();
+    let spy = Spy::new(|_command, _args, _cwd| ready(CmdOut::ok("")));
+    let client = Github::with(spy.clone(), || HEX.to_string());
+    assert!(client.clone_to("acme/notes", temp.path()).await.is_err());
+    assert!(spy.calls().is_empty());
+}
