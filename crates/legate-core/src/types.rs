@@ -743,6 +743,9 @@ pub struct Prefs {
     pub local_num_ctx: i64,
     #[serde(default)]
     pub computer: crate::ComputerPrefs,
+    /// Linked context repos (`owner/name`); the first is the default.
+    #[serde(default)]
+    pub context_repos: Vec<String>,
 }
 
 /// Read-only facts for the Settings page.

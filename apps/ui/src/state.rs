@@ -447,6 +447,7 @@ pub fn default_prefs() -> Prefs {
         local_small_model: None,
         local_num_ctx: DEFAULT_LOCAL_NUM_CTX,
         computer: Default::default(),
+        context_repos: Vec::new(),
     }
 }
 

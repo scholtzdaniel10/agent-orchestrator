@@ -28,6 +28,7 @@ const PREF_KEYS: &[&str] = &[
     "computer",
     "usageCheck",
     "offPlans",
+    "contextRepos",
     "localUrl",
     "localModel",
     "localSmallModel",
@@ -260,6 +261,7 @@ impl Settings {
             local_small_model: optional_model(get("localSmallModel")),
             local_num_ctx: local_num_ctx(get("localNumCtx")),
             computer: computer_prefs(get("computer")),
+            context_repos: context_repos(get("contextRepos")),
         }
     }
 
@@ -504,6 +506,25 @@ fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     }
     fs::rename(from, to)
 }
+
+/// Linked context repos, first the default: valid `owner/name` entries, deduped, at most 20.
+fn context_repos(value: Option<&Value>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in value
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        if crate::context::is_repo_name(name) && !out.iter().any(|kept| kept == name) {
+            out.push(name.to_string());
+        }
+    }
+    out.truncate(CONTEXT_REPOS_MAX);
+    out
+}
+
+const CONTEXT_REPOS_MAX: usize = 20;
 
 #[cfg(test)]
 mod tests {
@@ -907,6 +928,7 @@ mod tests {
                 local_small_model: None,
                 local_num_ctx: DEFAULT_LOCAL_NUM_CTX,
                 computer: Default::default(),
+                context_repos: Vec::new(),
             }
         );
         assert_eq!(
@@ -917,7 +939,7 @@ mod tests {
                 r#""offPlans":[],"localUrl":"http://127.0.0.1:11434","localModel":"coder-agent","#,
                 r#""localSmallModel":null,"localNumCtx":65536,"computer":{"enabled":true,"#,
                 r#""defaultMode":"background","browser":"auto","keepSignIns":true,"#,
-                r#""allowDesktop":false,"pauseOnInput":true,"wslDistro":"","maxScreens":4}}"#
+                r#""allowDesktop":false,"pauseOnInput":true,"wslDistro":"","maxScreens":4},"contextRepos":[]}"#
             )
         );
         // Computer use is a group: a patch changes only the keys it names.
@@ -1016,6 +1038,27 @@ mod tests {
                 .unwrap_err()
                 .to_string(),
             "invalid settings"
+        );
+    }
+
+    #[test]
+    fn context_repos_are_validated_and_deduped() {
+        let temp = Temp::new();
+        let path = temp.file();
+        let mut settings = Settings::open(&path);
+        let prefs = settings
+            .set_prefs(&serde_json::json!({"contextRepos": ["acme/notes", "acme/notes", "../x", "-a/b", 4, "me/ctx"]}))
+            .unwrap();
+        assert_eq!(prefs.context_repos, ["acme/notes", "me/ctx"]);
+        assert_eq!(
+            Settings::open(&path).prefs().context_repos,
+            prefs.context_repos
+        );
+        assert!(
+            Settings::open(Temp::new().file())
+                .prefs()
+                .context_repos
+                .is_empty()
         );
     }
 

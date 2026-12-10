@@ -251,6 +251,23 @@ pub fn parse_entry(slug: &str, text: &str) -> Option<Entry> {
     Some(entry)
 }
 
+/// A GitHub `owner/name`: one slash, letters, digits, `.`, `_` and `-`, no leading `-`, and
+/// neither part `.` or `..`.
+pub fn is_repo_name(text: &str) -> bool {
+    let Some((owner, name)) = text.split_once('/') else {
+        return false;
+    };
+    let part = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with('-')
+            && !matches!(part, "." | "..")
+            && part
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+    };
+    part(owner) && part(name)
+}
+
 /// A slug Legate made: safe to join onto `entries/` as a file name.
 pub fn is_slug(text: &str) -> bool {
     !text.is_empty()

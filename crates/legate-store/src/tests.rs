@@ -538,8 +538,14 @@ fn opens_an_old_database_keeps_its_rows_and_reaches_the_latest_schema() {
     let version: i64 = check
         .query_row("PRAGMA user_version", (), |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 12);
-    for name in ["terminals", "worktree_names", "project_setup", "routines"] {
+    assert_eq!(version, 13);
+    for name in [
+        "terminals",
+        "worktree_names",
+        "project_setup",
+        "routines",
+        "project_context",
+    ] {
         let found: String = check
             .query_row(
                 "SELECT name FROM sqlite_master WHERE name = ?1",
@@ -839,6 +845,25 @@ fn worktree_names_set_list_newest_first_rename_and_delete() {
         assert_eq!(store.worktree_names("/a").unwrap()[0].id, "aaaaaaaa");
         store.delete_worktree_name("missing").unwrap();
         assert_eq!(store.worktree_names("/a").unwrap().len(), 1);
+    });
+}
+
+#[test]
+fn project_context_defaults_to_auto_scan_and_round_trips() {
+    with_store(|store| {
+        let empty = store.get_project_context("/a").unwrap();
+        assert!(empty.auto_scan && empty.folders.is_empty() && empty.repo.is_none());
+        let settings = legate_core::ProjectContextSettings {
+            repo: Some("acme/notes".into()),
+            folders: vec!["D:/notes/shop".into()],
+            auto_scan: false,
+        };
+        store.set_project_context("/a", &settings).unwrap();
+        store
+            .set_project_context("/b", &legate_core::ProjectContextSettings::default())
+            .unwrap();
+        assert_eq!(store.get_project_context("/a").unwrap(), settings);
+        assert!(store.get_project_context("/b").unwrap().auto_scan);
     });
 }
 

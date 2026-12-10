@@ -621,6 +621,36 @@ impl Store {
         )
     }
 
+    /// A project's context settings; the defaults when none were saved or the row is unreadable.
+    pub fn get_project_context(
+        &self,
+        project: &str,
+    ) -> Result<legate_core::ProjectContextSettings, StoreError> {
+        let raw: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT data FROM project_context WHERE project = ?1",
+                params![project],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(raw
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default())
+    }
+
+    pub fn set_project_context(
+        &self,
+        project: &str,
+        settings: &legate_core::ProjectContextSettings,
+    ) -> Result<(), StoreError> {
+        self.exec(
+            "INSERT INTO project_context (project, data) VALUES (?1, ?2)
+             ON CONFLICT(project) DO UPDATE SET data = excluded.data",
+            params![project, serde_json::to_string(settings)?],
+        )
+    }
+
     /// Lowest position first.
     pub fn list_routines(&self, project: &str) -> Result<Vec<RoutineRow>, StoreError> {
         self.query_all(
