@@ -242,6 +242,10 @@ pub async fn plan_coupling(ids: &[String]) -> Result<legate_core::Coupling, Stri
     call("plan_coupling", &json!({ "ids": ids })).await
 }
 
+pub async fn pick_folder() -> Result<Option<String>, String> {
+    call("pick_folder", &json!({})).await
+}
+
 pub async fn context_status() -> Result<legate_core::ContextStatus, String> {
     call("context_status", &json!({})).await
 }

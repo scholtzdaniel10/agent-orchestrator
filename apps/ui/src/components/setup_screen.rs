@@ -21,6 +21,7 @@ pub fn SetupScreen(bus: TerminalBus, on_close: Callback, on_skip: Callback) -> E
     let mut sign_ins = use_signal(Vec::<(String, legate_core::TerminalInfo)>::new);
     let mut error = use_signal(|| None::<String>);
     let subscriptions = use_subscriptions();
+    let context_status = super::context_settings::use_context_status();
     let scope = current_scope_id();
 
     use_effect(move || {
@@ -204,6 +205,16 @@ pub fn SetupScreen(bus: TerminalBus, on_close: Callback, on_skip: Callback) -> E
                                 }
                             }
                         }
+                    }
+                    section { class: "setup-row setup-context", aria_labelledby: "setup-context-title",
+                        div { class: "setup-row-top",
+                            div { class: "setup-row-name",
+                                span { id: "setup-context-title", class: "setup-label", "Keep project context in a private GitHub repo" }
+                                span { class: "setup-tag", "optional" }
+                            }
+                        }
+                        p { class: "setup-note", "Scouts note where each project's docs and decisions live, so every agent Legate starts sees them. Skip it by not linking one." }
+                        super::context_settings::ContextRepoSetup { status: context_status }
                     }
                     div { class: "setup-check",
                         button {

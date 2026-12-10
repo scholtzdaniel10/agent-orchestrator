@@ -87,6 +87,7 @@ fn main() -> anyhow::Result<()> {
             commands::list_changes,
             commands::change_diff,
             commands::plan_coupling,
+            commands::pick_folder,
             commands::context_status,
             commands::context_link,
             commands::context_unlink,

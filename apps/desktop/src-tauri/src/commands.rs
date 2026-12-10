@@ -377,6 +377,12 @@ pub async fn change_diff(shell: State<'_, Shell>, id: String) -> Result<String, 
     shell.backend()?.change_diff(id).await.map_err(err_string)
 }
 
+/// A folder the person picks, for settings that only need its path.
+#[tauri::command]
+pub async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    Ok(windows::pick_folder(&app))
+}
+
 #[tauri::command]
 pub async fn context_status(shell: State<'_, Shell>) -> Result<legate_core::ContextStatus, String> {
     shell.backend()?.context_status().await.map_err(err_string)

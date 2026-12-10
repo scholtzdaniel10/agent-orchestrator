@@ -1056,6 +1056,7 @@ fn message_row(
         .and_then(|value| value.as_str())
         .map(str::to_string);
     let approvals = message.approvals();
+    let saved_context = message.saved_context();
     let live = message.status == LeadStatus::Streaming;
     let problem = action_error
         .read()
@@ -1096,6 +1097,9 @@ fn message_row(
                 }
                 for approval in approvals {
                     {approval_card(&message_id, approval, live, action_error)}
+                }
+                for saved in saved_context {
+                    {saved_context_line(&message_id, saved, action_error)}
                 }
                 if show_plan {
                     if let Some(proposal) = proposal.clone() {
@@ -1165,6 +1169,34 @@ fn message_row(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// A decision the turn saved to the project's context, with Undo.
+fn saved_context_line(
+    message_id: &str,
+    saved: legate_core::SavedContext,
+    mut action_error: Signal<Option<(String, String)>>,
+) -> Element {
+    let message_id = message_id.to_string();
+    let slug = saved.slug.clone();
+    rsx! {
+        p { class: "lead-saved-context", key: "{saved.slug}",
+            span { "Saved to context: {saved.title}" }
+            button {
+                r#type: "button",
+                class: "btn btn-compact",
+                onclick: move |_| {
+                    let (id, slug) = (message_id.clone(), slug.clone());
+                    spawn(async move {
+                        if let Err(err) = api::context_undo(&id, &slug).await {
+                            action_error.set(Some((id, error_text(&err))));
+                        }
+                    });
+                },
+                "Undo"
             }
         }
     }

@@ -31,6 +31,11 @@ const SECTIONS: &[(&str, &str, &str)] = &[
     ),
     ("skills", "Skills", "Plans the agents can follow."),
     (
+        "context",
+        "Project context",
+        "A private GitHub repo where scouts note where each project's context lives, so every agent Legate starts sees it.",
+    ),
+    (
         "projects",
         "Projects",
         "Remembered folders, clones and worktree setup.",
@@ -569,6 +574,9 @@ pub fn SettingsPage(
                                     }
                                 }
                             }
+                            if id == "context" {
+                                super::context_settings::ProjectContextSection {}
+                            }
                             if id == "updates" {
                                 UpdatesSection { on_checked: on_updates_checked }
                             }
@@ -610,7 +618,7 @@ pub fn SettingsPage(
 }
 
 #[component]
-fn Row(label: String, help: String, children: Element) -> Element {
+pub(super) fn Row(label: String, help: String, children: Element) -> Element {
     rsx! {
         div { class: "settings-row",
             div { class: "settings-row-text",
@@ -646,6 +654,7 @@ fn section_text(id: &str) -> &'static str {
         }
         "agents" => "lead runs access sign in setup",
         "skills" => "skills folder",
+        "context" => "context repo github private scout scan folders decisions",
         "projects" => "projects clone worktree",
         "terminal" => "text size font",
         "updates" => "update upgrade cli version powershell",

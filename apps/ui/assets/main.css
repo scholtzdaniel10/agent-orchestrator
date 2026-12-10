@@ -1379,6 +1379,17 @@ textarea {
   margin: 6px 0 0;
 }
 
+/* A decision the Lead saved to the project's context, with Undo. */
+.lead-saved-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 /* The open chat belongs to the Claude app: what the app will not show, and the way to it. */
 .lead-app-note {
   display: flex;
@@ -6473,6 +6484,43 @@ button.job-step {
   font-stretch: normal;
   letter-spacing: 0;
   text-transform: none;
+}
+
+/* Settings → Project context and its setup step. */
+.context-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.context-name {
+  width: 220px;
+  max-width: 100%;
+  font-family: var(--font-mono);
+}
+
+.context-repos,
+.context-folders {
+  width: 420px;
+}
+
+.context-repo.is-default .settings-project-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.setup-context {
+  margin-top: var(--space-12);
+}
+
+.setup-context .context-setup {
+  align-items: flex-start;
+}
+
+.setup-context .settings-inline {
+  justify-content: flex-start;
 }
 
 .settings-kbd {
