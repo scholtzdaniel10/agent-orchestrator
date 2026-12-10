@@ -12,12 +12,16 @@ use legate_core::context::{
     LINE_MAX, SUMMARY_MAX, TITLE_MAX, index_lines, is_repo_name, is_slug, new_slug, note_text,
     parse_entry, project_key, render_entry,
 };
+use legate_core::context_scout::{
+    PICK_LIST_MAX, READ_BATCH, Seen, SeenFile, by_priority, changed, parse_pick, parse_read,
+    pick_prompt, read_prompt,
+};
 use legate_core::{
-    ContextNote, ContextRepoStatus, ContextStatus, Entry, EntryKind, ProjectContextSettings,
-    ProjectContextStatus, SavedContext, Settings,
+    ContextNote, ContextRepoStatus, ContextStatus, Entry, EntryKind, JobAccess, JobRecord,
+    JobStatus, JobType, ProjectContextSettings, ProjectContextStatus, SavedContext, Settings,
 };
 use legate_git::{CmdRun, ContextGit, Github, ProcessRun};
-use legate_lead::JobSink;
+use legate_lead::{JobRequest, JobSink};
 use legate_store::Store;
 
 use crate::error::AppError;
@@ -31,6 +35,25 @@ const FOLDERS_MAX: usize = 10;
 const README: &str = "# Project context\n\nKept by Legate. Each folder under `projects/` holds \
 one project's context: an `entries/` file per document, layout area or decision.\n";
 const GITIGNORE: &str = "index.md\n.legate/\n";
+
+const SCOUT_ROUTINE: &str = "Context scout";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScoutStep {
+    Pick,
+    Read,
+}
+
+/// A scout job in flight. Kept in memory only: after a restart its files are simply still new.
+struct PendingScout {
+    project: String,
+    repo: String,
+    key: String,
+    step: ScoutStep,
+    files: Vec<String>,
+    hashes: HashMap<String, String>,
+    layout: bool,
+}
 
 /// Last sync result per linked repo, for this run of the app.
 #[derive(Default, Clone)]
@@ -51,6 +74,7 @@ pub(crate) struct ContextService<G: CmdRun = ProcessRun> {
     sync: RefCell<HashMap<String, SyncState>>,
     locks: RefCell<HashMap<String, Rc<tokio::sync::Mutex<()>>>>,
     login: RefCell<Option<String>>,
+    pending: RefCell<HashMap<String, PendingScout>>,
 }
 
 impl ContextService<ProcessRun> {
@@ -84,6 +108,7 @@ impl<G: CmdRun> ContextService<G> {
             sync: RefCell::new(HashMap::new()),
             locks: RefCell::new(HashMap::new()),
             login: RefCell::new(None),
+            pending: RefCell::new(HashMap::new()),
         }
     }
 
@@ -323,7 +348,7 @@ impl<G: CmdRun> ContextService<G> {
                 .map(|dir| dir.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             settings: self.project_settings(project),
-            scanning: false,
+            scanning: self.scanning(project),
         })
     }
 
@@ -464,6 +489,239 @@ impl<G: CmdRun> ContextService<G> {
         Ok(())
     }
 
+    /// A scout is running for the project.
+    pub fn scanning(&self, project: &str) -> bool {
+        self.pending
+            .borrow()
+            .values()
+            .any(|scout| scout.project == project)
+    }
+
+    /// Scout new or changed files, unless the project turned automatic scans off.
+    pub async fn on_project_open(&self, project: &str) {
+        if self.project_settings(project).auto_scan {
+            self.scan(project, false).await;
+        }
+    }
+
+    /// Scout every file again, and the layout, whatever was seen before.
+    pub async fn rescan(&self, project: &str) {
+        self.scan(project, true).await;
+    }
+
+    async fn scan(&self, project: &str, full: bool) {
+        if project.is_empty() || self.scanning(project) {
+            return;
+        }
+        let Some(repo) = self.repo_for(project) else {
+            return;
+        };
+        let key = self.key(project).await;
+        let dir = self.dir_for(&repo, &key);
+        let mut files = self.git.project_files(Path::new(project)).await;
+        for folder in self.project_settings(project).folders {
+            files.extend(self.git.folder_files(Path::new(&folder)).await);
+        }
+        let entries = read_entries(&dir);
+        let mut list: Vec<String> = if full {
+            files.iter().map(|(path, _)| path.clone()).collect()
+        } else {
+            let known = entries
+                .iter()
+                .filter_map(|entry| entry.hash.clone())
+                .collect();
+            changed(&files, &read_seen(&dir), &known)
+        };
+        if list.is_empty() {
+            return;
+        }
+        by_priority(&mut list);
+        let step = if list.len() > READ_BATCH {
+            list.truncate(PICK_LIST_MAX);
+            ScoutStep::Pick
+        } else {
+            ScoutStep::Read
+        };
+        let listed: std::collections::HashSet<&String> = list.iter().collect();
+        let hashes = files
+            .iter()
+            .filter(|(path, _)| listed.contains(path))
+            .cloned()
+            .collect();
+        // Checked again: the file listing above awaited, and another open may have started one.
+        if self.scanning(project) {
+            return;
+        }
+        self.submit(PendingScout {
+            project: project.to_string(),
+            repo,
+            key,
+            step,
+            files: list,
+            hashes,
+            layout: full || entries.is_empty(),
+        });
+    }
+
+    fn submit(&self, scout: PendingScout) {
+        let (title, prompt) = match scout.step {
+            ScoutStep::Pick => ("Context scout: pick", pick_prompt(&scout.files)),
+            ScoutStep::Read => (
+                "Context scout: read",
+                read_prompt(&scout.files, scout.layout),
+            ),
+        };
+        let request = JobRequest {
+            job_type: JobType::Planning,
+            prompt,
+            provider: None,
+            access: Some(JobAccess::Read),
+            title: Some(title.to_string()),
+            routine: Some(SCOUT_ROUTINE.to_string()),
+            project: Some(scout.project.clone()),
+            ..JobRequest::default()
+        };
+        match self.jobs.submit(request) {
+            Ok(record) => {
+                self.pending.borrow_mut().insert(record.id, scout);
+            }
+            Err(err) => tracing::warn!("Context scout not started: {err}"),
+        }
+    }
+
+    /// Take a finished scout's result. A failed or unreadable one writes nothing and marks
+    /// nothing seen, so its files are offered again next time.
+    pub async fn on_job_finished(&self, job: &JobRecord) {
+        if !matches!(job.status, JobStatus::Done | JobStatus::Failed) {
+            return;
+        }
+        let Some(scout) = self.pending.borrow_mut().remove(&job.id) else {
+            return;
+        };
+        if job.status != JobStatus::Done || !self.repos().contains(&scout.repo) {
+            return;
+        }
+        match scout.step {
+            ScoutStep::Pick => {
+                let Ok(picks) = parse_pick(&job.output, &scout.files) else {
+                    return;
+                };
+                let dir = self.dir_for(&scout.repo, &scout.key);
+                let mut seen = read_seen(&dir);
+                for file in scout.files.iter().filter(|file| !picks.contains(file)) {
+                    if let Some(hash) = scout.hashes.get(file) {
+                        seen.insert(
+                            file.clone(),
+                            SeenFile {
+                                hash: hash.clone(),
+                                picked: false,
+                            },
+                        );
+                    }
+                }
+                write_seen(&dir, &seen);
+                if !picks.is_empty() {
+                    self.submit(PendingScout {
+                        step: ScoutStep::Read,
+                        files: picks,
+                        ..scout
+                    });
+                }
+            }
+            ScoutStep::Read => self.apply_read(scout, &job.output).await,
+        }
+    }
+
+    async fn apply_read(&self, scout: PendingScout, output: &str) {
+        let Ok(result) = parse_read(output, &scout.files) else {
+            return;
+        };
+        let dir = self.dir_for(&scout.repo, &scout.key);
+        let entries_dir = dir.join("entries");
+        let lock = self.lock(&scout.repo);
+        let guard = lock.lock().await;
+        if std::fs::create_dir_all(&entries_dir).is_err() {
+            return;
+        }
+        let file_of = |slug: &str| entries_dir.join(format!("{slug}.md"));
+        let existing = read_entries(&dir);
+        let computer = computer_name();
+        for item in &result.entries {
+            let inside = !Path::new(&item.file).is_absolute();
+            let old = existing.iter().find(|entry| {
+                entry.kind == EntryKind::File
+                    && if inside {
+                        entry.path.as_deref() == Some(item.file.as_str())
+                    } else {
+                        entry.outside.as_deref() == Some(item.file.as_str())
+                    }
+            });
+            if !item.useful {
+                if let Some(old) = old {
+                    let _ = std::fs::remove_file(file_of(&old.slug));
+                }
+                continue;
+            }
+            let slug = old.map(|entry| entry.slug.clone()).unwrap_or_else(|| {
+                new_slug(EntryKind::File, &item.title, |slug| file_of(slug).exists())
+            });
+            let entry = Entry {
+                slug,
+                kind: EntryKind::File,
+                title: item.title.clone(),
+                line: item.line.clone(),
+                summary: item.summary.clone(),
+                path: inside.then(|| item.file.clone()),
+                outside: (!inside).then(|| item.file.clone()),
+                computer: (!inside).then(|| computer.clone()),
+                hash: scout.hashes.get(&item.file).cloned(),
+                source: "scout".to_string(),
+                updated: today(),
+            };
+            let _ = std::fs::write(file_of(&entry.slug), render_entry(&entry));
+        }
+        if scout.layout && !result.layout.is_empty() {
+            for old in existing
+                .iter()
+                .filter(|entry| entry.kind == EntryKind::Layout)
+            {
+                let _ = std::fs::remove_file(file_of(&old.slug));
+            }
+            for area in &result.layout {
+                let entry = Entry {
+                    slug: new_slug(EntryKind::Layout, &area.area, |slug| file_of(slug).exists()),
+                    kind: EntryKind::Layout,
+                    title: area.area.clone(),
+                    line: area.line.clone(),
+                    summary: area.summary.clone(),
+                    path: Some(area.area.clone()),
+                    outside: None,
+                    computer: None,
+                    hash: None,
+                    source: "scout".to_string(),
+                    updated: today(),
+                };
+                let _ = std::fs::write(file_of(&entry.slug), render_entry(&entry));
+            }
+        }
+        let mut seen = read_seen(&dir);
+        for file in &scout.files {
+            if let Some(hash) = scout.hashes.get(file) {
+                seen.insert(
+                    file.clone(),
+                    SeenFile {
+                        hash: hash.clone(),
+                        picked: true,
+                    },
+                );
+            }
+        }
+        write_seen(&dir, &seen);
+        self.save_repo(&scout.repo, &scout.key).await;
+        drop(guard);
+        self.refresh(&scout.project).await;
+    }
+
     /// Pull every linked repo, then rebuild the open project's note from what came in.
     pub async fn startup_pull(&self, project: &str) {
         for repo in self.repos() {
@@ -509,6 +767,34 @@ fn read_entries(dir: &Path) -> Vec<Entry> {
             parse_entry(&slug, &std::fs::read_to_string(&path).ok()?)
         })
         .collect()
+}
+
+/// What this computer has seen, from the project folder's untracked `.legate/seen.json`.
+fn read_seen(dir: &Path) -> Seen {
+    std::fs::read_to_string(dir.join(".legate").join("seen.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn write_seen(dir: &Path, seen: &Seen) {
+    let folder = dir.join(".legate");
+    if std::fs::create_dir_all(&folder).is_ok()
+        && let Ok(text) = serde_json::to_string(seen)
+    {
+        let _ = std::fs::write(folder.join("seen.json"), text);
+    }
+}
+
+fn computer_name() -> String {
+    ["COMPUTERNAME", "HOSTNAME"]
+        .iter()
+        .find_map(|name| {
+            std::env::var(name)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .unwrap_or_else(|| "unknown".to_string())
 }
 
 fn first_sentence(text: &str) -> String {
@@ -914,5 +1200,182 @@ mod tests {
             f.service.settings.borrow().prefs().context_repos,
             ["acme/notes"]
         );
+    }
+
+    fn write(dir: &Path, rel: &str, text: &str) {
+        let path = dir.join(rel);
+        fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        fs::write(path, text).expect("write");
+    }
+
+    fn read_output(entries: &[(&str, bool)]) -> String {
+        let items: Vec<String> = entries
+            .iter()
+            .map(|(file, useful)| {
+                format!("{{\"file\":\"{file}\",\"useful\":{useful},\"title\":\"About {file}\",\"line\":\"What {file} says.\",\"summary\":\"Rules in {file}.\"}}")
+            })
+            .collect();
+        format!(
+            "Done.\n```json\n{{\"entries\":[{}],\"layout\":[{{\"area\":\"src\",\"line\":\"The code.\",\"summary\":\"Start at main.\"}}]}}\n```",
+            items.join(",")
+        )
+    }
+
+    async fn finish(f: &Fixture, output: &str) {
+        let last = f.jobs.submitted.borrow().len();
+        let request = f.jobs.submitted.borrow()[last - 1].clone();
+        let job = job_record(
+            &format!("job{last}"),
+            &request.prompt,
+            request.routine,
+            output,
+        );
+        f.service.on_job_finished(&job).await;
+    }
+
+    fn titles(f: &Fixture) -> Vec<String> {
+        f.jobs
+            .submitted
+            .borrow()
+            .iter()
+            .map(|request| request.title.clone().unwrap_or_default())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn first_open_submits_one_read_scout_with_layout() {
+        let f = fixture();
+        write(Path::new(&f.project), "README.md", "# Shop\n");
+        f.service.on_project_open(&f.project).await;
+        let submitted = f.jobs.submitted.borrow();
+        assert_eq!(submitted.len(), 1);
+        let job = &submitted[0];
+        assert_eq!(job.title.as_deref(), Some("Context scout: read"));
+        assert_eq!(job.routine.as_deref(), Some("Context scout"));
+        assert_eq!(job.access, Some(legate_core::JobAccess::Read));
+        assert_eq!(job.project.as_deref(), Some(f.project.as_str()));
+        assert!(job.prompt.contains("README.md") && job.prompt.contains("\"layout\""));
+        assert!(f.service.scanning(&f.project));
+    }
+
+    #[tokio::test]
+    async fn scout_requests_never_name_a_provider() {
+        let f = fixture();
+        write(Path::new(&f.project), "README.md", "# Shop\n");
+        f.service.on_project_open(&f.project).await;
+        assert!(
+            f.jobs
+                .submitted
+                .borrow()
+                .iter()
+                .all(|job| job.provider.is_none())
+        );
+    }
+
+    #[tokio::test]
+    async fn more_than_forty_new_files_submits_a_pick_first() {
+        let f = fixture();
+        for i in 0..45 {
+            write(Path::new(&f.project), &format!("docs/note{i:02}.md"), "x\n");
+        }
+        f.service.on_project_open(&f.project).await;
+        assert_eq!(titles(&f), ["Context scout: pick"]);
+        assert!(f.jobs.submitted.borrow()[0].prompt.contains("at most 40"));
+    }
+
+    #[tokio::test]
+    async fn unpicked_files_are_not_offered_again_until_they_change() {
+        let f = fixture();
+        let project = Path::new(&f.project);
+        for i in 0..45 {
+            write(
+                project,
+                &format!("docs/note{i:02}.md"),
+                &format!("note {i}\n"),
+            );
+        }
+        f.service.on_project_open(&f.project).await;
+        finish(
+            &f,
+            "```json\n{\"picked\":[\"docs/note01.md\",\"docs/note02.md\"]}\n```",
+        )
+        .await;
+        assert_eq!(titles(&f), ["Context scout: pick", "Context scout: read"]);
+        let read = f.jobs.submitted.borrow()[1].prompt.clone();
+        assert!(read.contains("docs/note01.md") && !read.contains("docs/note03.md"));
+        finish(
+            &f,
+            &read_output(&[("docs/note01.md", true), ("docs/note02.md", true)]),
+        )
+        .await;
+        assert!(!f.service.scanning(&f.project));
+        assert!(f.entry("acme/notes", "about-docs-note01-md").exists());
+        f.service.on_project_open(&f.project).await;
+        assert_eq!(f.jobs.submitted.borrow().len(), 2);
+        write(project, "docs/note30.md", "changed\n");
+        f.service.on_project_open(&f.project).await;
+        assert_eq!(f.jobs.submitted.borrow().len(), 3);
+        let again = f.jobs.submitted.borrow()[2].prompt.clone();
+        assert!(again.contains("docs/note30.md") && !again.contains("docs/note29.md"));
+    }
+
+    #[tokio::test]
+    async fn scout_output_unreadable_marks_nothing_seen() {
+        let f = fixture();
+        write(Path::new(&f.project), "README.md", "# Shop\n");
+        f.service.on_project_open(&f.project).await;
+        finish(&f, "I read it, all good.").await;
+        assert!(!f.service.scanning(&f.project));
+        assert_eq!(
+            f.service
+                .project_status(&f.project)
+                .await
+                .expect("status")
+                .entries,
+            0
+        );
+        f.service.on_project_open(&f.project).await;
+        assert_eq!(f.jobs.submitted.borrow().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_useful_false_file_loses_its_entry() {
+        let f = fixture();
+        let project = Path::new(&f.project);
+        write(project, "README.md", "# Shop\n");
+        f.service.on_project_open(&f.project).await;
+        finish(&f, &read_output(&[("README.md", true)])).await;
+        let entry = f.entry("acme/notes", "about-readme-md");
+        assert!(entry.exists());
+        assert!(f.entry("acme/notes", "layout-src").exists());
+        let text = fs::read_to_string(&entry).expect("entry");
+        assert!(
+            text.contains("path: README.md") && text.contains("source: scout"),
+            "{text}"
+        );
+        write(project, "README.md", "# Shop, now empty\n");
+        f.service.on_project_open(&f.project).await;
+        finish(&f, &read_output(&[("README.md", false)])).await;
+        assert!(!entry.exists());
+    }
+
+    #[tokio::test]
+    async fn auto_scan_off_submits_nothing_on_open_but_rescan_does() {
+        let f = fixture();
+        write(Path::new(&f.project), "README.md", "# Shop\n");
+        f.service
+            .set_project(
+                &f.project,
+                ProjectContextSettings {
+                    auto_scan: false,
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("set");
+        f.service.on_project_open(&f.project).await;
+        assert!(f.jobs.submitted.borrow().is_empty());
+        f.service.rescan(&f.project).await;
+        assert_eq!(titles(&f), ["Context scout: read"]);
     }
 }

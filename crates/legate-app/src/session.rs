@@ -306,7 +306,6 @@ pub(crate) struct World {
     pub goals: Rc<Goals>,
     pub triggers: Rc<TriggerService>,
     pub routines: Rc<Routines>,
-    #[allow(dead_code)] // Until the context commands read it.
     pub context: Rc<crate::context::ContextService>,
     pub setup_tracker: Rc<RefCell<SetupTracker>>,
     pub terms: PtyHost,
@@ -564,7 +563,10 @@ async fn boot(
     {
         let context = Rc::clone(&context);
         let open = project.borrow().clone();
-        tokio::task::spawn_local(async move { context.startup_pull(&open).await });
+        tokio::task::spawn_local(async move {
+            context.startup_pull(&open).await;
+            context.on_project_open(&open).await;
+        });
     }
 
     let backend = Arc::new(AppBackend::new(tx.clone(), project.borrow().clone()));
@@ -694,6 +696,7 @@ async fn boot(
     let job_project = Rc::clone(&project);
     let job_goals = Rc::clone(&goals);
     let job_routines = Rc::clone(&routines);
+    let job_context = Rc::clone(&context);
     let job_push = change_push.clone();
     let job_settings = Rc::clone(&settings);
     let job_store = Rc::clone(&store);
@@ -721,6 +724,11 @@ async fn boot(
         }
         if job.status == JobStatus::Done && here {
             job_routines.on_job_finished(&job);
+        }
+        if matches!(job.status, JobStatus::Done | JobStatus::Failed) {
+            let context = Rc::clone(&job_context);
+            let job = job.clone();
+            tokio::task::spawn_local(async move { context.on_job_finished(&job).await });
         }
         let plans = plan_list(&job_orch, &job_settings.borrow(), &job_store);
         let _ = job_events.send(AppEvent::Plans(plans));
@@ -1430,6 +1438,12 @@ impl World {
             &self.project.borrow(),
             &self.missed,
         );
+        let context = Rc::clone(&self.context);
+        let project = self.project.borrow().clone();
+        tokio::task::spawn_local(async move {
+            context.refresh(&project).await;
+            context.on_project_open(&project).await;
+        });
     }
 }
 
