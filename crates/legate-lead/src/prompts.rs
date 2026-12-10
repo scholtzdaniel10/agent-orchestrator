@@ -25,7 +25,8 @@ mod tests {
         assert!(LEAD_INSTRUCTIONS.contains("Nothing runs until the person presses Run"));
         assert!(!LEAD_INSTRUCTIONS.contains("send_job"));
         assert!(!LEAD_INSTRUCTIONS.contains("read-only for now"));
-        assert_eq!(LEAD_INSTRUCTIONS.matches("\n\n").count(), 3);
+        assert_eq!(LEAD_INSTRUCTIONS.matches("\n\n").count(), 4);
+        assert!(LEAD_INSTRUCTIONS.contains("save_decision"));
         assert!(!LEAD_INSTRUCTIONS.ends_with('\n'));
     }
 

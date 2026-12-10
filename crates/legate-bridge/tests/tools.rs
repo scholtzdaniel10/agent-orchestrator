@@ -629,6 +629,7 @@ async fn with_propose_the_lead_gets_propose_jobs_instead_of_send_job_and_nothing
             "propose_jobs",
             "get_status",
             "get_result",
+            "save_decision",
             "approve"
         ]
     );
