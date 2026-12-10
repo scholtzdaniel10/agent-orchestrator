@@ -5,6 +5,7 @@
 
 pub mod api;
 pub mod computer;
+pub mod context;
 pub mod coupling;
 pub mod ids;
 pub mod images;
@@ -24,6 +25,10 @@ pub use api::{
 pub use computer::{
     ComputerPrefs, ComputerUse, MAX_SCREENS_LIMIT, PersonInput, ScreenDriver, ScreenInfo,
     ScreenKind, ScreenMode, ScreenState,
+};
+pub use context::{
+    ContextNote, ContextRepoStatus, ContextStatus, Entry, EntryKind, ProjectContextSettings,
+    ProjectContextStatus, SavedContext,
 };
 pub use coupling::{Conflict, Coupling, SharedFile};
 pub use ids::{IdHit, IdItem, resolve_id};
