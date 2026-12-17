@@ -16,6 +16,7 @@ pub struct Flags {
     pub check: Option<String>,
     pub rounds: Option<String>,
     pub computer: Option<String>,
+    pub when_spare: bool,
     pub json: bool,
     pub quiet: bool,
     pub verbose: bool,
@@ -42,16 +43,31 @@ pub struct ParseFail {
 const VALUE_FLAGS: &[&str] = &[
     "type", "worker", "access", "limit", "body", "project", "check", "rounds", "computer",
 ];
-const BOOL_FLAGS: &[&str] = &["json", "quiet", "verbose", "yes", "help", "version"];
+const BOOL_FLAGS: &[&str] = &[
+    "json",
+    "quiet",
+    "verbose",
+    "yes",
+    "help",
+    "version",
+    "when-spare",
+];
 const GLOBAL_FLAGS: &[&str] = &["project", "help", "version"];
 
 fn allowed(key: &str) -> Option<&'static [&'static str]> {
     Some(match key {
         "ui" | "goals" | "show" | "diff" | "merge" | "worktree" | "worktree create"
         | "worktree list" | "worktree path" | "routine" | "routine list" => &[],
-        "status" | "plans" | "changes" => &["json"],
+        "status" | "plans" | "changes" | "spare" => &["json"],
         "job" => &[
-            "type", "worker", "access", "computer", "json", "quiet", "verbose",
+            "type",
+            "worker",
+            "access",
+            "computer",
+            "when-spare",
+            "json",
+            "quiet",
+            "verbose",
         ],
         "jobs" => &["limit", "json"],
         "search" => &["limit", "json"],
@@ -208,6 +224,7 @@ pub fn parse_args(argv: &[String]) -> Result<Parsed, ParseFail> {
         check: None,
         rounds: None,
         computer: None,
+        when_spare: bools.iter().any(|name| name == "when-spare"),
         json: bools.iter().any(|name| name == "json"),
         quiet: bools.iter().any(|name| name == "quiet"),
         verbose: bools.iter().any(|name| name == "verbose"),
@@ -320,6 +337,8 @@ enum Command {
         #[arg(long)]
         access: Option<String>,
         #[arg(long, action = clap::ArgAction::SetTrue)]
+        when_spare: bool,
+        #[arg(long, action = clap::ArgAction::SetTrue)]
         json: bool,
         #[arg(long, action = clap::ArgAction::SetTrue)]
         quiet: bool,
@@ -330,6 +349,8 @@ enum Command {
         #[arg(long)]
         limit: Option<String>,
     },
+    /// Jobs waiting for spare allowance.
+    Spare,
     Search {
         text: Option<String>,
         #[arg(long)]

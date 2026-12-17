@@ -6,8 +6,9 @@ const FULL: &str = "\
 legate [--project <path>] <command>
 legate ui
 legate status [--json]
-legate job \"<prompt>\" [--type planning|debugging|review|refactor|boilerplate] [--worker auto|claude|codex|cursor|grok|local] [--access read|edit|full] [--computer browser|visible-browser|virtual-desktop|my-desktop] [--json] [--quiet] [--verbose]
+legate job \"<prompt>\" [--type planning|debugging|review|refactor|boilerplate] [--worker auto|claude|codex|cursor|grok|local] [--access read|edit|full] [--computer browser|visible-browser|virtual-desktop|my-desktop] [--when-spare] [--json] [--quiet] [--verbose]
 legate jobs [--limit N] [--json]
+legate spare [--json]
 legate search \"<text>\" [--limit N] [--json]
 legate show <job-id>
 legate changes [--json]
@@ -32,9 +33,10 @@ pub fn usage_for(key: Option<&str>) -> &'static str {
         Some("status") => "legate status [--json]",
         Some("plans") => "legate plans [--json]",
         Some("job") => {
-            "legate job \"<prompt>\" [--type planning|debugging|review|refactor|boilerplate] [--worker auto|claude|codex|cursor|grok|local] [--access read|edit|full] [--computer browser|visible-browser|virtual-desktop|my-desktop] [--json] [--quiet] [--verbose]"
+            "legate job \"<prompt>\" [--type planning|debugging|review|refactor|boilerplate] [--worker auto|claude|codex|cursor|grok|local] [--access read|edit|full] [--computer browser|visible-browser|virtual-desktop|my-desktop] [--when-spare] [--json] [--quiet] [--verbose]"
         }
         Some("jobs") => "legate jobs [--limit N] [--json]",
+        Some("spare") => "legate spare [--json]",
         Some("search") => "legate search \"<text>\" [--limit N] [--json]",
         Some("show") => "legate show <job-id>",
         Some("changes") => "legate changes [--json]",

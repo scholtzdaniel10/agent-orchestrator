@@ -295,6 +295,19 @@ impl Drive for AppDrive {
     }
 
     async fn submit(&self, request: JobRequest) -> Result<JobRecord, DriveError> {
+        if request.when_spare {
+            return self
+                .app
+                .submit_spare_job(
+                    request.job_type,
+                    request.prompt,
+                    request.provider,
+                    Some(request.access),
+                    request.computer,
+                )
+                .await
+                .map_err(io_err);
+        }
         if let Some(computer) = request.computer {
             return self
                 .app

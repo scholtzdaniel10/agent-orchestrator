@@ -23,7 +23,9 @@ change nothing. Starting jobs, merging and discarding are for the person and the
 | `legate worktree path <id-or-name>` | The folder of one worktree |
 
 Add `--project <path>` when you are not inside the project or one of its worktrees.
-Add `--json` to `status`, `jobs`, `changes` or `proof` to read the result as JSON.
+Add `--json` to `status`, `jobs`, `changes`, `spare` or `proof` to read the result as JSON.
+
+`legate job "<prompt>" --when-spare` holds work until a plan is about to reset with allowance left over; `legate spare` lists what waits.
 
 ## Rules
 

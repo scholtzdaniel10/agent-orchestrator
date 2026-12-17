@@ -82,6 +82,8 @@ pub struct JobRequest {
     pub access: JobAccess,
     /// The job works on a screen.
     pub computer: Option<legate_core::ComputerUse>,
+    /// Hold the job until a plan is about to reset with allowance left over.
+    pub when_spare: bool,
 }
 
 /// Drops the listener when dropped.

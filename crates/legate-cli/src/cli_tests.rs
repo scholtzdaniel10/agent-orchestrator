@@ -978,3 +978,45 @@ async fn status_jobs_and_changes_print_json_for_scripts() {
     assert_eq!(value[0]["id"], "abcd1234");
     assert_eq!(value[0]["proof"]["checksState"], "done");
 }
+
+#[tokio::test]
+async fn a_when_spare_job_is_left_to_legate_and_spare_lists_the_waiting_ones() {
+    let fake = Fake::new();
+    let asked = Arc::new(Mutex::new(None));
+    let seen = Arc::clone(&asked);
+    fake.set_submit(move |_, request| {
+        *lock(&seen) = Some(request.when_spare);
+        let mut held = job("spare-123456", JobStatus::Queued);
+        held.provider = None;
+        held.reason = Some("waiting for spare allowance".to_string());
+        held.set_when_spare(true);
+        Ok(held)
+    });
+    assert_eq!(
+        go(&["job", "tidy the docs", "--when-spare"], &fake).await,
+        0
+    );
+    assert_eq!(*lock(&asked), Some(true));
+    let out = fake.out();
+    assert!(out.contains("spare-12 waits for spare allowance"), "{out}");
+
+    let mut waiting = job("spare-123456", JobStatus::Queued);
+    waiting.set_when_spare(true);
+    waiting.reason = Some("waiting for spare allowance".to_string());
+    let mut started = job("spare-999999", JobStatus::Running);
+    started.set_when_spare(true);
+    let list = Fake::new();
+    list.set_jobs(vec![
+        row(5, waiting),
+        row(4, started),
+        row(3, job("plain-000000", JobStatus::Queued)),
+    ]);
+    assert_eq!(go(&["spare", "--json"], &list).await, 0);
+    let value: serde_json::Value = serde_json::from_str(list.out().trim()).unwrap();
+    assert_eq!(value.as_array().unwrap().len(), 1, "{value}");
+    assert_eq!(value[0]["id"], "spare-123456");
+
+    let none = Fake::new();
+    assert_eq!(go(&["spare"], &none).await, 0);
+    assert!(none.err().contains("No jobs wait for spare allowance."));
+}

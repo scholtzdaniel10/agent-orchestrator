@@ -350,8 +350,9 @@ legate job "<prompt>" [--type planning|debugging|review|refactor|boilerplate]
                             [--worker auto|claude|codex|cursor|grok|local]
                             [--access read|edit|full]
                             [--computer browser|visible-browser|virtual-desktop|my-desktop]
-                            [--json] [--quiet] [--verbose]
+                            [--when-spare] [--json] [--quiet] [--verbose]
 legate jobs [--limit N] [--json]
+legate spare [--json]        jobs waiting for spare allowance
 legate search "<text>" [--limit N] [--json]
 legate show <job-id>
 legate changes [--json]
@@ -379,6 +380,8 @@ cargo run -p legate-cli -- goal "cargo test passes" --check "cargo test --worksp
 ```
 
 `--project` selects the git top-level (or the given folder). `legate search` matches words in saved chats and jobs (default limit 30).
+
+`--when-spare` holds a job until a plan is about to reset with allowance left over (the same "at risk" the router reports), then runs it there; the command returns at once and the desktop app keeps the job, across restarts too. Codex reports no quota, so it never has spare allowance. In the app: New task → Background → When → On spare allowance.
 
 ## Local models
 

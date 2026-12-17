@@ -31,6 +31,8 @@ pub fn NewTaskDialog(
     let mut rounds = use_signal(|| new_task::DEFAULT_ROUNDS as f64);
     // A background job may work on a screen: "none", "browser", "visible-browser", ...
     let mut computer = use_signal(|| "none".to_string());
+    // "now", or "spare": held until a plan is about to reset with allowance left over.
+    let mut when = use_signal(|| "now".to_string());
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
     let mut was_open = use_signal(|| false);
@@ -97,10 +99,16 @@ pub fn NewTaskDialog(
                             on_close.call(());
                         }
                         NewTaskPlan::Job { job_type, text: prompt, who, access } => {
+                            let spare = when() == "spare";
+                            if spare && who == ProviderId::Codex {
+                                error.set(Some("Codex reports no quota, so it never has spare allowance. Pick another plan.".into()));
+                                return;
+                            }
                             busy.set(true);
                             let screen = legate_core::ComputerUse::parse_short(&computer()).ok().flatten();
                             spawn(async move {
                                 let submitted = match &screen {
+                                    _ if spare => api::submit_spare_job(job_type, &prompt, Some(who), Some(access), screen.as_ref()).await,
                                     Some(screen) => api::submit_computer_job(job_type, &prompt, Some(who), Some(access), screen).await,
                                     None => api::submit_job(job_type, &prompt, Some(who), Some(access), None).await,
                                 };
@@ -269,6 +277,23 @@ pub fn NewTaskDialog(
                                 value: computer(),
                                 options: crate::logic::screens::COMPUTER_CHOICES.iter().map(|(value, label)| SelectOption::new(*value, *label)).collect::<Vec<_>>(),
                                 on_change: Callback::new(move |value: String| computer.set(value)),
+                            }
+                        }
+                        div { class: "new-task-field",
+                            title: "Spare allowance: Legate holds the job until this plan is about to reset with allowance left over, then runs it. The app must be running.",
+                            span { id: "new-task-when", "When" }
+                            FieldSelect {
+                                aria_describedby: "new-task-when".to_string(),
+                                aria_label: "When".to_string(),
+                                value: when(),
+                                options: vec![
+                                    SelectOption::new("now", "Now"),
+                                    SelectOption::new("spare", "On spare allowance"),
+                                ],
+                                on_change: Callback::new(move |value: String| {
+                                    when.set(value);
+                                    error.set(None);
+                                }),
                             }
                         }
                     }

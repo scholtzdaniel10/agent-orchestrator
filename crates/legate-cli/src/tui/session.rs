@@ -416,6 +416,7 @@ async fn run_effects<D: Drive>(
                         provider,
                         access,
                         computer: None,
+                        when_spare: false,
                     })
                     .await?;
                 push(

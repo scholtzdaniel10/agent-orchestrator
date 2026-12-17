@@ -142,6 +142,12 @@ A **When spare** queue holds jobs, routines, second opinions and bench runs that
 plan turns `at_risk` (about to reset unused). Codex reports no quota, so it never counts. CLI:
 `legate job "…" --when-spare`, `legate spare`.
 
+Built for jobs: the router holds a When spare job outside every plan's queue and checks on its
+5-second heartbeat; the first plan that turns `at_risk` takes it (a plan the person chose must be
+the one). A held job is not "busy", survives a restart, and an app takes over one whose command line
+has exited. In the app: New task → Background → When → On spare allowance. Not yet: routines,
+second opinions and the Lead's proposals.
+
 ---
 
 ## Order and size
@@ -154,7 +160,7 @@ plan turns `at_risk` (about to reset unused). Codex reports no quota, so it neve
 | 2. Toolkit: outline, find_symbol, read_symbol | about 3 days | built |
 | 3. Bench | about 2 days | next |
 | 4. Warm start, big-file guard, split-file jobs | about 2 days | guard and split offer built; warm start not built |
-| 5. Spare allowance | about a day | |
+| 5. Spare allowance | about a day | built for jobs |
 
 Each step keeps `cargo fmt`, `clippy -D warnings` and the workspace tests green, and adds tests for
 what it changes.

@@ -27,6 +27,9 @@ use crate::usage::RouterError;
 use crate::versions::{compare_to_tested, unknown_format_message};
 
 pub const JOB_HEARTBEAT_MS: i64 = 5_000;
+/// Why a When spare job has not started.
+pub const WAITING_FOR_SPARE: &str = "waiting for spare allowance";
+const SPARE_ALLOWANCE: &str = "spare allowance";
 pub const JOB_WATCH_MS: i64 = 2_000;
 pub const JOB_STALE_MS: i64 = 20_000;
 const MEMORY_CHECK_MS: i64 = 2_000;
@@ -89,6 +92,8 @@ pub struct SubmitExtra {
     pub project: Option<String>,
     /// The job works on a screen.
     pub computer: Option<legate_core::ComputerUse>,
+    /// Hold the job until a plan is about to reset with allowance left over.
+    pub when_spare: bool,
 }
 
 pub enum CwdSource {
@@ -142,6 +147,9 @@ struct InternalJob {
     heartbeat_at: Option<i64>,
     cancel_requested: bool,
     computer: Option<legate_core::ComputerUse>,
+    when_spare: bool,
+    /// Held until a plan has spare allowance; in no plan's queue.
+    spare_waiting: bool,
 }
 
 impl InternalJob {
@@ -450,6 +458,8 @@ impl Orchestrator {
             heartbeat_at: Some(now),
             cancel_requested: false,
             computer: extra.computer,
+            when_spare: extra.when_spare,
+            spare_waiting: false,
         };
         {
             let mut inner = self.inner.borrow_mut();
@@ -459,6 +469,21 @@ impl Orchestrator {
         self.prune(&project);
 
         self.refresh_usage();
+        if extra.when_spare {
+            let wanted = provider.filter(|provider| !self.is_off(*provider));
+            if let Some(job) = self.inner.borrow_mut().jobs.get_mut(&id) {
+                job.chosen = wanted.is_some();
+                job.provider = wanted;
+            }
+            if !self.place_spare(&id) {
+                if let Some(job) = self.inner.borrow_mut().jobs.get_mut(&id) {
+                    job.spare_waiting = true;
+                    job.reason = Some(WAITING_FOR_SPARE.to_string());
+                }
+                self.emit_status(&id);
+            }
+            return self.record_of(&id);
+        }
         let candidates = self.candidates();
         let now = self.clock.now_ms();
         let unavailable = provider.and_then(|provider| {
@@ -558,8 +583,7 @@ impl Orchestrator {
             let mut job = from_record(record, project.to_string(), now);
             let interrupt = self.should_interrupt(&job);
             if interrupt {
-                job.status = JobStatus::Failed;
-                job.error = Some("interrupted when the app closed".to_string());
+                take_over_or_fail(&mut job, &self.owner_id, now);
             }
             let id = job.id.clone();
             self.inner.borrow_mut().order.push(id.clone());
@@ -786,12 +810,13 @@ impl Orchestrator {
         }
     }
 
+    /// Some job of ours is running or queued. Jobs held for spare allowance do not count.
     pub fn busy(&self) -> bool {
         let inner = self.inner.borrow();
         inner
             .jobs
             .values()
-            .any(|job| self.is_ours(job) && is_open(job.status))
+            .any(|job| self.is_ours(job) && is_open(job.status) && !job.spare_waiting)
     }
 
     fn fail_now(&self, id: &str, error: &str) -> JobRecord {
@@ -831,6 +856,71 @@ impl Orchestrator {
     fn refresh_usage(&self) {
         if let Err(err) = self.state.borrow_mut().pull_control(&self.store) {
             tracing::error!("{err}");
+        }
+    }
+
+    /// Start a When spare job on a plan about to reset with allowance left over, if one is.
+    fn place_spare(&self, id: &str) -> bool {
+        let (job_type, wanted) = {
+            let inner = self.inner.borrow();
+            let Some(job) = inner.jobs.get(id) else {
+                return false;
+            };
+            // Only a plan the person chose is set before a spare job starts.
+            (job.job_type, job.provider)
+        };
+        let now = self.clock.now_ms();
+        let candidates = self.candidates();
+        // Codex reports no quota, so it is never at risk and never takes a spare job.
+        let exclude: Vec<ProviderId> = candidates
+            .iter()
+            .copied()
+            .filter(|provider| {
+                wanted.is_some_and(|wanted| wanted != *provider)
+                    || !self.state.borrow_mut().plan_usage(*provider, now).at_risk
+            })
+            .collect();
+        let running = self.running_counts();
+        let Some(pick) = self.state.borrow_mut().pick_with_reason(
+            job_type,
+            &candidates,
+            now,
+            &exclude,
+            &running,
+        ) else {
+            return false;
+        };
+        if let Some(job) = self.inner.borrow_mut().jobs.get_mut(id) {
+            job.provider = Some(pick.provider);
+            job.reason = Some(SPARE_ALLOWANCE.to_string());
+            job.spare_waiting = false;
+        }
+        self.enqueue(pick.provider, id);
+        self.emit_status(id);
+        self.pump(pick.provider);
+        true
+    }
+
+    /// Start the held When spare jobs that a plan now has allowance for.
+    fn release_spare(&self) {
+        let held: Vec<String> = {
+            let inner = self.inner.borrow();
+            inner
+                .order
+                .iter()
+                .filter_map(|id| inner.jobs.get(id))
+                .filter(|job| {
+                    self.is_ours(job) && job.spare_waiting && job.status == JobStatus::Queued
+                })
+                .map(|job| job.id.clone())
+                .collect()
+        };
+        if held.is_empty() {
+            return;
+        }
+        self.refresh_usage();
+        for id in held {
+            self.place_spare(&id);
         }
     }
 
@@ -2428,7 +2518,11 @@ impl Orchestrator {
     }
 
     fn has_owned_active(&self) -> bool {
-        self.busy()
+        let inner = self.inner.borrow();
+        inner
+            .jobs
+            .values()
+            .any(|job| self.is_ours(job) && is_open(job.status))
     }
 
     fn has_foreign_unfinished(&self) -> bool {
@@ -2460,6 +2554,7 @@ impl Orchestrator {
                 Err(err) => tracing::error!("{err}"),
             }
         }
+        self.release_spare();
         self.sync_timers();
     }
 
@@ -2484,8 +2579,7 @@ impl Orchestrator {
                 let mut job = from_record(record, project.clone(), now);
                 let interrupt = self.should_interrupt(&job);
                 if interrupt {
-                    job.status = JobStatus::Failed;
-                    job.error = Some("interrupted when the app closed".to_string());
+                    take_over_or_fail(&mut job, &self.owner_id, now);
                 }
                 let id = job.id.clone();
                 self.inner.borrow_mut().order.push(id.clone());
@@ -2523,8 +2617,7 @@ impl Orchestrator {
                 .is_some_and(|job| self.should_interrupt(job));
             if interrupt {
                 if let Some(job) = self.inner.borrow_mut().jobs.get_mut(&record.id) {
-                    job.status = JobStatus::Failed;
-                    job.error = Some("interrupted when the app closed".to_string());
+                    take_over_or_fail(job, &self.owner_id, now);
                 }
                 self.emit_status(&record.id);
                 continue;
@@ -2706,6 +2799,7 @@ fn to_record(job: &InternalJob) -> JobRecord {
         extra: std::collections::BTreeMap::new(),
     };
     record.set_computer(job.computer.as_ref());
+    record.set_when_spare(job.when_spare);
     record
 }
 
@@ -2772,6 +2866,8 @@ fn clone_job(job: &InternalJob) -> InternalJob {
         heartbeat_at: job.heartbeat_at,
         cancel_requested: job.cancel_requested,
         computer: job.computer.clone(),
+        when_spare: job.when_spare,
+        spare_waiting: job.spare_waiting,
     }
 }
 
@@ -2782,8 +2878,12 @@ fn from_record(record: JobRecord, project: String, created_at: i64) -> InternalJ
         None => JobAccess::Read,
     };
     let computer = record.computer();
+    let when_spare = record.when_spare();
+    let spare_waiting = spare_waiting(&record);
     InternalJob {
         computer,
+        when_spare,
+        spare_waiting,
         id: record.id,
         job_type: record.job_type,
         original_prompt: record.prompt.clone(),
@@ -2827,8 +2927,29 @@ fn same_snapshot(job: &InternalJob, record: &JobRecord) -> bool {
         && job.steps == record.steps.clone().unwrap_or_default()
 }
 
+/// A job whose app is gone fails, unless it is held for spare allowance: it never started, so
+/// this app takes it over.
+fn take_over_or_fail(job: &mut InternalJob, owner_id: &str, now: i64) {
+    if job.spare_waiting {
+        job.owner_id = Some(owner_id.to_string());
+        job.heartbeat_at = Some(now);
+    } else {
+        job.status = JobStatus::Failed;
+        job.error = Some("interrupted when the app closed".to_string());
+    }
+}
+
+/// The record is a When spare job that has not started yet.
+fn spare_waiting(record: &JobRecord) -> bool {
+    record.when_spare()
+        && record.status == JobStatus::Queued
+        && record.reason.as_deref() == Some(WAITING_FOR_SPARE)
+}
+
 fn adopt(job: &mut InternalJob, record: &JobRecord) {
     job.status = record.status;
+    job.when_spare = record.when_spare();
+    job.spare_waiting = spare_waiting(record);
     job.output = record.output.clone();
     job.provider = record.provider;
     job.failed_over = record.failed_over.clone();

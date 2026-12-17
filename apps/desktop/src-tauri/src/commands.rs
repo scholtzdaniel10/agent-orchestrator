@@ -1041,6 +1041,23 @@ pub async fn submit_computer_job(
         .map_err(err_string)
 }
 
+/// A job held until a plan is about to reset with allowance left over.
+#[tauri::command]
+pub async fn submit_spare_job(
+    shell: State<'_, Shell>,
+    r#type: legate_core::JobType,
+    prompt: String,
+    provider: Option<legate_core::ProviderId>,
+    access: Option<legate_core::JobAccess>,
+    computer: Option<legate_core::ComputerUse>,
+) -> Result<legate_core::JobRecord, String> {
+    shell
+        .backend()?
+        .submit_spare_job(r#type, prompt, provider, access, computer)
+        .await
+        .map_err(err_string)
+}
+
 #[tauri::command]
 pub async fn list_screens(shell: State<'_, Shell>) -> Result<Vec<legate_core::ScreenInfo>, String> {
     shell.backend()?.list_screens().await.map_err(err_string)

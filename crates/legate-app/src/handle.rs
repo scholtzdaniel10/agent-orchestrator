@@ -142,6 +142,22 @@ impl AppHandle {
         .await
     }
 
+    /// A job held until a plan is about to reset with allowance left over.
+    pub async fn submit_spare_job(
+        &self,
+        job_type: JobType,
+        prompt: impl Into<String>,
+        provider: Option<ProviderId>,
+        access: Option<JobAccess>,
+        computer: Option<legate_core::ComputerUse>,
+    ) -> Result<JobRecord, AppError> {
+        let prompt = prompt.into();
+        self.invoke(move |world| {
+            world.submit_spare_job(job_type, prompt, provider, access, computer)
+        })
+        .await
+    }
+
     pub async fn list_screens(&self) -> Result<Vec<legate_core::ScreenInfo>, AppError> {
         self.invoke(|world| world.list_screens()).await
     }

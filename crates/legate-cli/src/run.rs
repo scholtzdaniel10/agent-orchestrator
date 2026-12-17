@@ -94,6 +94,7 @@ async fn dispatch<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliError> 
         }
         "job" => submit_job(parsed, drive).await,
         "jobs" => list_jobs(parsed, drive),
+        "spare" => list_spare(parsed, drive),
         "search" => search(parsed, drive),
         "show" => show_job(parsed, drive),
         "changes" => {
@@ -230,18 +231,34 @@ async fn submit_job<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliError
         return Ok(2);
     }
     drive.init().await?;
-    follow(
-        drive,
-        Begin::Job(JobRequest {
-            job_type,
-            prompt: prompt.trim().to_string(),
-            provider: worker,
-            access,
-            computer,
-        }),
-        run_flags(&parsed),
-    )
-    .await
+    let request = JobRequest {
+        job_type,
+        prompt: prompt.trim().to_string(),
+        provider: worker,
+        access,
+        computer,
+        when_spare: parsed.flags.when_spare,
+    };
+    if request.when_spare {
+        // The job may wait for hours: Legate keeps it, so this command does not.
+        let job = drive.submit(request).await?;
+        if parsed.flags.json {
+            print_json(drive, &job)?;
+        } else if job.status == JobStatus::Queued && job.when_spare() {
+            drive.stdout(&format!(
+                "{} waits for spare allowance. Legate starts it when a plan is about to reset with allowance left over, while the app runs. See it with: legate spare\n",
+                job.id.chars().take(8).collect::<String>()
+            ));
+        } else {
+            drive.stdout(&format!(
+                "{} started on spare allowance. Follow it with: legate show {}\n",
+                job.id.chars().take(8).collect::<String>(),
+                job.id
+            ));
+        }
+        return Ok(0);
+    }
+    follow(drive, Begin::Job(request), run_flags(&parsed)).await
 }
 
 fn list_jobs<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliError> {
@@ -263,6 +280,31 @@ fn list_jobs<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliError> {
     }
     if rows.is_empty() {
         drive.stderr("No jobs yet. Start one with: legate job \"<what to do>\"\n");
+        return Ok(0);
+    }
+    let cells: Vec<Vec<String>> = rows.iter().map(|row| job_row(now, row)).collect();
+    drive.stdout(&format!("{}\n", table(&cells)));
+    Ok(0)
+}
+
+fn list_spare<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliError> {
+    if unexpected(&parsed.args, "spare", drive) {
+        return Ok(2);
+    }
+    let now = drive.now();
+    let rows: Vec<crate::drive::JobRow> = drive
+        .jobs_newest(500)
+        .into_iter()
+        .filter(|row| row.job.when_spare() && row.job.status == JobStatus::Queued)
+        .collect();
+    if parsed.flags.json {
+        print_json(drive, &rows)?;
+        return Ok(0);
+    }
+    if rows.is_empty() {
+        drive.stderr(
+            "No jobs wait for spare allowance. Add one with: legate job \"<what to do>\" --when-spare\n",
+        );
         return Ok(0);
     }
     let cells: Vec<Vec<String>> = rows.iter().map(|row| job_row(now, row)).collect();

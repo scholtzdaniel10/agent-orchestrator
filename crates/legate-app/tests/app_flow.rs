@@ -733,6 +733,34 @@ async fn a_second_opinion_comes_from_another_vendor_read_only() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_spare_job_waits_and_stays_after_the_app_restarts() {
+    let server = serve(false).await;
+    let fixture = Fixture::new();
+    fixture.write_settings(&server.url);
+    let app = AppHandle::start(fixture.options()).await.expect("start");
+    let held = app
+        .submit_spare_job(JobType::Review, "tidy the docs", None, None, None)
+        .await
+        .expect("submit");
+    assert_eq!(held.status, JobStatus::Queued);
+    assert!(held.when_spare());
+    assert_eq!(held.reason.as_deref(), Some("waiting for spare allowance"));
+    assert!(
+        app.submit_spare_job(JobType::Review, " ", None, None, None)
+            .await
+            .is_err()
+    );
+    app.shutdown().await;
+
+    let again = AppHandle::start(fixture.options()).await.expect("restart");
+    let jobs = again.list_jobs().await.expect("jobs");
+    let kept = jobs.iter().find(|job| job.id == held.id).expect("kept");
+    assert_eq!(kept.status, JobStatus::Queued, "{:?}", kept.error);
+    assert!(kept.when_spare());
+    again.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_leads_effort_is_saved_per_plan_and_checked() {
     let server = serve(false).await;
     let fixture = Fixture::new();

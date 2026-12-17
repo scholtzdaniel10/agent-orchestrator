@@ -490,6 +490,7 @@ impl JobSink for OrchJobs {
                 title: request.title,
                 project: request.project,
                 computer: request.computer,
+                when_spare: false,
             },
         ))
     }

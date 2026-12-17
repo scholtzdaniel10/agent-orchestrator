@@ -133,6 +133,34 @@ impl World {
         })
     }
 
+    /// A job held until a plan is about to reset with allowance left over.
+    pub fn submit_spare_job(
+        &self,
+        job_type: JobType,
+        prompt: String,
+        provider: Option<ProviderId>,
+        access: Option<JobAccess>,
+        computer: Option<legate_core::ComputerUse>,
+    ) -> Task<JobRecord> {
+        if prompt.trim().is_empty() {
+            return fail("empty prompt");
+        }
+        let orch = Rc::clone(&self.orch);
+        Box::pin(async move {
+            Ok(orch.submit(
+                job_type,
+                &prompt,
+                provider,
+                access.map(SubmitAccess::Level),
+                SubmitExtra {
+                    computer,
+                    when_spare: true,
+                    ..SubmitExtra::default()
+                },
+            ))
+        })
+    }
+
     pub fn list_screens(&self) -> Task<Vec<legate_core::ScreenInfo>> {
         ready(Ok(self.screens.list()))
     }

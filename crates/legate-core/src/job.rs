@@ -98,6 +98,9 @@ pub struct JobRecord {
 /// Where a job's computer-use request lives in its record.
 pub const COMPUTER_KEY: &str = "computer";
 
+/// Where a job's When spare flag lives in its record.
+pub const WHEN_SPARE_KEY: &str = "whenSpare";
+
 impl JobRecord {
     /// The screen the job asked for, if any.
     pub fn computer(&self) -> Option<crate::ComputerUse> {
@@ -105,6 +108,23 @@ impl JobRecord {
             .get(COMPUTER_KEY)
             .cloned()
             .and_then(|value| serde_json::from_value(value).ok())
+    }
+
+    /// The job runs only on a plan about to reset with allowance left over.
+    pub fn when_spare(&self) -> bool {
+        self.extra
+            .get(WHEN_SPARE_KEY)
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
+
+    pub fn set_when_spare(&mut self, on: bool) {
+        if on {
+            self.extra
+                .insert(WHEN_SPARE_KEY.to_string(), Value::Bool(true));
+        } else {
+            self.extra.remove(WHEN_SPARE_KEY);
+        }
     }
 
     pub fn set_computer(&mut self, computer: Option<&crate::ComputerUse>) {

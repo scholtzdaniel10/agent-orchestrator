@@ -1930,6 +1930,135 @@ fn workers_report_resets_at_risk_and_windows() {
     });
 }
 
+/// Claude's week ends soon with half of it unused: the plan is at risk.
+fn spare_week(store: &Store, now: i64) {
+    store
+        .save_windows(
+            "claude",
+            &[legate_store::NewWindow {
+                name: "seven_day".into(),
+                utilization: 0.5,
+                resets_at: Some(now + 168 * 3_600_000 / 10),
+            }],
+            now,
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_when_spare_job_waits_for_a_plan_about_to_reset_unused() {
+    drive(async {
+        let now = 1_800_000_000_000;
+        let clock = Rc::new(ManualClock::new(now));
+        let claude = FakeAdapter::new(ProviderId::Claude, vec![ok("used the spare")]);
+        let codex = FakeAdapter::new(ProviderId::Codex, vec![]);
+        let opts = Opts {
+            clock: Some(clock.clone()),
+            ..Opts::default()
+        };
+        with_orch(
+            vec![claude.clone(), codex.clone()],
+            opts,
+            |orch, store| async move {
+                let job = orch.submit(
+                    JobType::Review,
+                    "tidy the docs",
+                    None,
+                    None,
+                    SubmitExtra {
+                        when_spare: true,
+                        ..SubmitExtra::default()
+                    },
+                );
+                assert_eq!(job.status, JobStatus::Queued);
+                assert_eq!(job.provider, None);
+                assert!(job.when_spare());
+                assert_eq!(job.reason.as_deref(), Some("waiting for spare allowance"));
+                assert!(
+                    !orch.busy(),
+                    "a job waiting for spare allowance is not work"
+                );
+                orch.idle().await;
+                clock.tick(JOB_HEARTBEAT_MS);
+                assert_eq!(orch.get(&job.id).unwrap().status, JobStatus::Queued);
+                assert!(claude.received.borrow().is_empty());
+
+                spare_week(&store, clock.now_ms());
+                clock.tick(JOB_HEARTBEAT_MS);
+                wait_for(|| orch.get(&job.id).unwrap().status == JobStatus::Done).await;
+                let done = orch.get(&job.id).unwrap();
+                assert_eq!(done.provider, Some(ProviderId::Claude));
+                assert_eq!(done.output, "used the spare");
+                assert!(codex.received.borrow().is_empty(), "Codex reports no quota");
+            },
+        )
+        .await;
+    });
+}
+
+#[test]
+fn a_spare_job_still_waits_after_legate_restarts() {
+    drive(async {
+        let now = 1_800_000_000_000;
+        let clock = Rc::new(ManualClock::new(now));
+        let claude = FakeAdapter::new(ProviderId::Claude, vec![ok("after the restart")]);
+        let opts = Opts {
+            clock: Some(clock.clone()),
+            ..Opts::default()
+        };
+        with_orch(vec![claude.clone()], opts, |orch, store| async move {
+            let mut record = bare("spare-1", JobStatus::Queued, "later");
+            record.provider = None;
+            record.output = String::new();
+            record.reason = Some("waiting for spare allowance".to_string());
+            record.owner_id = Some("the-app-before".to_string());
+            record.set_when_spare(true);
+            store.save_job(CWD, now, &record).unwrap();
+            orch.restore(CWD);
+            let held = orch.get("spare-1").unwrap();
+            assert_eq!(held.status, JobStatus::Queued, "{:?}", held.error);
+            assert!(!orch.busy());
+
+            spare_week(&store, now);
+            clock.tick(JOB_HEARTBEAT_MS);
+            wait_for(|| orch.get("spare-1").unwrap().status == JobStatus::Done).await;
+            assert_eq!(orch.get("spare-1").unwrap().output, "after the restart");
+        })
+        .await;
+    });
+}
+
+#[test]
+fn a_held_spare_job_can_be_stopped_and_a_plan_already_at_risk_runs_it_at_once() {
+    drive(async {
+        let now = 1_800_000_000_000;
+        let claude = FakeAdapter::new(ProviderId::Claude, vec![ok("ran now")]);
+        let opts = Opts {
+            clock: Some(clock_at(now)),
+            ..Opts::default()
+        };
+        with_orch(vec![claude.clone()], opts, |orch, store| async move {
+            let spare = SubmitExtra {
+                when_spare: true,
+                ..SubmitExtra::default()
+            };
+            let held = orch.submit(JobType::Review, "later", None, None, spare.clone());
+            let stopped = orch.cancel(&held.id).unwrap();
+            assert_eq!(stopped.status, JobStatus::Failed);
+            assert_eq!(stopped.error.as_deref(), Some("stopped"));
+
+            spare_week(&store, now);
+            let job = orch.submit(JobType::Review, "now", None, None, spare);
+            orch.idle().await;
+            let done = orch.get(&job.id).unwrap();
+            assert_eq!(done.status, JobStatus::Done);
+            assert_eq!(done.output, "ran now");
+            assert_eq!(done.reason.as_deref(), Some("spare allowance"));
+        })
+        .await;
+    });
+}
+
 #[test]
 fn an_editing_job_runs_in_its_worktree() {
     drive(async {
@@ -3495,6 +3624,37 @@ fn restore_follows_a_job_another_process_is_running() {
                 .iter()
                 .any(|snap| snap.status == JobStatus::Done && snap.id == submitted.id)
         );
+    });
+}
+
+#[test]
+fn the_app_takes_over_a_spare_job_whose_command_line_has_exited() {
+    drive(async {
+        let pair = two_orchs().await;
+        let held = pair.orch_a.submit(
+            JobType::Review,
+            "later",
+            None,
+            None,
+            SubmitExtra {
+                when_spare: true,
+                ..SubmitExtra::default()
+            },
+        );
+        pair.orch_b.restore("/proj");
+        let _watch = pair.orch_b.watch_store();
+        assert_eq!(
+            pair.orch_b.get(&held.id).unwrap().owner_id.as_deref(),
+            Some("owner-a"),
+            "a live owner keeps its job"
+        );
+        pair.clock_a.clear_all();
+        pair.clock_b.tick(JOB_STALE_MS);
+        let job = pair.orch_b.get(&held.id).unwrap();
+        assert_eq!(job.status, JobStatus::Queued, "{:?}", job.error);
+        assert_eq!(job.owner_id.as_deref(), Some("owner-b"));
+        assert!(!pair.orch_b.busy());
+        pair.hold.trip();
     });
 }
 

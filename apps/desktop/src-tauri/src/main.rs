@@ -149,6 +149,7 @@ fn main() -> anyhow::Result<()> {
             commands::send_lead,
             commands::read_attachment,
             commands::submit_computer_job,
+            commands::submit_spare_job,
             commands::list_screens,
             commands::open_screen,
             commands::close_screen,

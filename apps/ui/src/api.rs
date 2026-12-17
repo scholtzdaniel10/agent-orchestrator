@@ -511,6 +511,21 @@ pub async fn submit_computer_job(
     .await
 }
 
+/// A job held until a plan is about to reset with allowance left over.
+pub async fn submit_spare_job(
+    job_type: JobType,
+    prompt: &str,
+    provider: Option<ProviderId>,
+    access: Option<JobAccess>,
+    computer: Option<&legate_core::ComputerUse>,
+) -> Result<JobRecord, String> {
+    call(
+        "submit_spare_job",
+        &json!({ "type": job_type, "prompt": prompt, "provider": provider, "access": access, "computer": computer }),
+    )
+    .await
+}
+
 pub async fn list_screens() -> Result<Vec<legate_core::ScreenInfo>, String> {
     call("list_screens", &json!({})).await
 }
