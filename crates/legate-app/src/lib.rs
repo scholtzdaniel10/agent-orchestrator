@@ -19,6 +19,7 @@ mod handle;
 mod options;
 mod paths;
 mod plugins;
+mod proof;
 mod screens;
 mod session;
 mod usage;

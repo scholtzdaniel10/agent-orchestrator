@@ -538,13 +538,15 @@ fn opens_an_old_database_keeps_its_rows_and_reaches_the_latest_schema() {
     let version: i64 = check
         .query_row("PRAGMA user_version", (), |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 13);
+    assert_eq!(version, 14);
     for name in [
         "terminals",
         "worktree_names",
         "project_setup",
         "routines",
         "project_context",
+        "project_checks",
+        "proofs",
     ] {
         let found: String = check
             .query_row(
@@ -864,6 +866,34 @@ fn project_context_defaults_to_auto_scan_and_round_trips() {
             .unwrap();
         assert_eq!(store.get_project_context("/a").unwrap(), settings);
         assert!(store.get_project_context("/b").unwrap().auto_scan);
+    });
+}
+
+#[test]
+fn project_checks_tell_unset_from_turned_off() {
+    with_store(|store| {
+        assert_eq!(store.get_project_checks("/a").unwrap(), None);
+        store
+            .set_project_checks("/a", &["cargo test".to_string()])
+            .unwrap();
+        assert_eq!(
+            store.get_project_checks("/a").unwrap(),
+            Some(vec!["cargo test".to_string()])
+        );
+        store.set_project_checks("/a", &[]).unwrap();
+        assert_eq!(store.get_project_checks("/a").unwrap(), Some(Vec::new()));
+    });
+}
+
+#[test]
+fn proofs_upsert_by_change_and_delete() {
+    with_store(|store| {
+        assert_eq!(store.get_proof("c1").unwrap(), None);
+        store.save_proof("c1", "/a", 1, "{\"v\":1}").unwrap();
+        store.save_proof("c1", "/a", 2, "{\"v\":2}").unwrap();
+        assert_eq!(store.get_proof("c1").unwrap().as_deref(), Some("{\"v\":2}"));
+        store.delete_proof("c1").unwrap();
+        assert_eq!(store.get_proof("c1").unwrap(), None);
     });
 }
 

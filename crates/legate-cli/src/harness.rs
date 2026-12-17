@@ -100,6 +100,7 @@ pub fn change(id: &str) -> ChangeSet {
         deletions: 0,
         name: None,
         setup: None,
+        proof: None,
     }
 }
 

@@ -20,6 +20,7 @@ fn change(id: &str, files: i64) -> ChangeSet {
         deletions: if files == 0 { 0 } else { 1 },
         name: None,
         setup: None,
+        proof: None,
     }
 }
 

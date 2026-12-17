@@ -40,6 +40,7 @@ pub fn merge_listed_changes(
                 deletions: 0,
                 name: None,
                 setup: None,
+                proof: None,
             }
         };
         if let Some(row) = name_by_id.get(id.as_str())

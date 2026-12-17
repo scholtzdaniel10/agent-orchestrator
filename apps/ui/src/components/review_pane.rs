@@ -8,6 +8,7 @@ use legate_core::{ChangeSet, ChangedFile};
 
 use super::files_panel::{DiffBlock, bridge_error};
 use crate::api;
+use crate::components::proof_card::{ProofCard, guard_flagged};
 use crate::logic::worktree_label::{NamedChange, worktree_label};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -31,6 +32,7 @@ pub fn ReviewPane(change: ChangeSet, on_close: Callback, on_done: Callback) -> E
     let merge_message = use_signal(|| None::<String>);
     let busy = use_signal(|| false);
     let mut confirming = use_signal(|| false);
+    let mut guard_ok = use_signal(|| None::<String>);
     let jump_nonce = use_signal(|| 0_u32);
     let jump_path = use_signal(String::new);
     let busy_flag = use_hook(|| Rc::new(Cell::new(false)));
@@ -76,6 +78,8 @@ pub fn ReviewPane(change: ChangeSet, on_close: Callback, on_done: Callback) -> E
     let jump_files = change.files.clone();
     let merge_flag = busy_flag.clone();
     let discard_flag = busy_flag.clone();
+    let merge_gated = guard_flagged(&change);
+    let card_change = change.clone();
 
     rsx! {
         div { class: "review-pane", role: "region", aria_label: "Review",
@@ -101,7 +105,15 @@ pub fn ReviewPane(change: ChangeSet, on_close: Callback, on_done: Callback) -> E
                         r#type: "button",
                         class: "btn btn-primary",
                         disabled: busy(),
-                        onclick: move |_| merge_change(merge_id.clone(), merge_flag.clone(), busy, action_error, merge_message, on_done),
+                        onclick: move |_| {
+                            if merge_gated && guard_ok.read().as_deref() != Some(merge_id.as_str()) {
+                                guard_ok.set(Some(merge_id.clone()));
+                                let mut action_error = action_error;
+                                action_error.set(Some("This change deletes, skips or edits tests (see Proof). Press Merge again to merge anyway.".to_string()));
+                                return;
+                            }
+                            merge_change(merge_id.clone(), merge_flag.clone(), busy, action_error, merge_message, on_done)
+                        },
                         "Merge"
                     }
                     if confirming() {
@@ -146,6 +158,7 @@ pub fn ReviewPane(change: ChangeSet, on_close: Callback, on_done: Callback) -> E
             if let Some(message) = action_error.read().as_ref() {
                 p { class: "error-text", role: "alert", "{message}" }
             }
+            ProofCard { change: card_change }
             div { class: "review-diff", aria_busy: "{!loaded}",
                 if !loaded {
                     p { class: "diff-status", "Loading diff\u{2026}" }
