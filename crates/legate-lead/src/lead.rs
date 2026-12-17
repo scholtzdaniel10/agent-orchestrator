@@ -2267,6 +2267,12 @@ fn build_report(
                         .to_string(),
                 );
                 lines.push(proof.markdown().trim_end().to_string());
+                for file in &proof.big_files {
+                    lines.push(format!(
+                        "{} was already big and this change grew it. In your report, offer to split {} into modules: a plan with one job per module, each proven by Legate's checks before merge. Propose that plan only if the user asks for it.",
+                        file.path, file.path
+                    ));
+                }
             }
         }
         if !job.output.is_empty() {

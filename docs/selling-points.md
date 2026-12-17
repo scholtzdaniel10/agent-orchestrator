@@ -130,10 +130,11 @@ plans the person already pays for. It also measures what the toolkit saves.
 
 - **Warm start:** Legate keeps a short project map (modules, how to build and test, the checks) and
   every job starts with it. Lessons from Proof feed it ("the last job skipped tests in X").
-- **Big-file guard:** the Proof card flags a change that grows an already big file by 300 lines or
-  more.
-- **Split-file jobs:** the Lead proposes splitting one giant file into modules, one job per piece,
-  with Proof's checks confirming nothing broke before merge.
+- **Big-file guard (built):** the Proof card's Size row, `legate proof` and the Lead's reports name
+  each file that had 1,000 lines or more and grew by 300 or more in the change.
+- **Split-file jobs (built as an offer):** when a proof names a big file, the Lead's report offers to
+  split it into modules, one job per piece, with Proof's checks confirming nothing broke before
+  merge. The Lead proposes that plan only when the person asks.
 
 ## 5. Spare allowance
 
@@ -152,7 +153,7 @@ plan turns `at_risk` (about to reset unused). Codex reports no quota, so it neve
 | 1d. `legate proof` CLI, Lead reports cite the proof | half a day | built |
 | 2. Toolkit: outline, find_symbol, read_symbol | about 3 days | built |
 | 3. Bench | about 2 days | next |
-| 4. Warm start, big-file guard, split-file jobs | about 2 days | |
+| 4. Warm start, big-file guard, split-file jobs | about 2 days | guard and split offer built; warm start not built |
 | 5. Spare allowance | about a day | |
 
 Each step keeps `cargo fmt`, `clippy -D warnings` and the workspace tests green, and adds tests for

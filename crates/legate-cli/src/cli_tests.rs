@@ -896,6 +896,7 @@ fn ran_checks(change_id: &str) -> legate_core::Proof {
             timed_out: false,
         }],
         guard: Default::default(),
+        big_files: Vec::new(),
         writer: None,
         diff_hash: 0,
         review: None,

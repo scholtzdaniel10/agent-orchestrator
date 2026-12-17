@@ -2953,6 +2953,7 @@ fn passed_proof(change: &str) -> legate_core::Proof {
             timed_out: false,
         }],
         guard: Default::default(),
+        big_files: Vec::new(),
         writer: None,
         diff_hash: 0,
         review: None,
@@ -2981,6 +2982,34 @@ fn a_report_carries_legates_proof_for_its_change() {
         &HashMap::new(),
     );
     assert!(!plain.contains("Proof (from Legate)"));
+}
+
+#[test]
+fn a_report_offers_to_split_a_big_file_the_change_grew() {
+    let mut proof = passed_proof("aaaa1111");
+    let calm = super::build_report(
+        &[edit_job("j1", "aaaa1111", "Fix login")],
+        false,
+        None,
+        &HashMap::from([("aaaa1111".to_string(), proof.clone())]),
+    );
+    assert!(!calm.contains("split"), "{calm}");
+    proof.big_files = vec![legate_core::BigFile {
+        path: "src/login.rs".into(),
+        before: 4_000,
+        after: 4_400,
+    }];
+    let prompt = super::build_report(
+        &[edit_job("j1", "aaaa1111", "Fix login")],
+        false,
+        None,
+        &HashMap::from([("aaaa1111".to_string(), proof)]),
+    );
+    assert!(prompt.contains("`src/login.rs` grew from 4000"), "{prompt}");
+    assert!(
+        prompt.contains("offer to split src/login.rs into modules"),
+        "{prompt}"
+    );
 }
 
 #[test]

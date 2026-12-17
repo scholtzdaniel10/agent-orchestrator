@@ -38,8 +38,9 @@ pub use ids::{IdHit, IdItem, resolve_id};
 pub use job::{JobRecord, JobStatus, JobStep, JobStepStatus};
 pub use paths::{EnvVars, Platform, data_dir, legacy_data_dir, resolve_project};
 pub use proof::{
-    ChecksState, ProjectChecks, Proof, ProofCheck, ReviewState, SecondOpinion, SkipMark, TestGuard,
-    asks_for_tests, guard_line, is_test_path, suggest_checks, test_guard,
+    BIG_FILE_GROWTH, BIG_FILE_LINES, BigFile, ChecksState, ProjectChecks, Proof, ProofCheck,
+    ReviewState, SecondOpinion, SkipMark, TestGuard, asks_for_tests, big_file_line, big_files,
+    guard_line, is_test_path, suggest_checks, test_guard,
 };
 pub use review::{
     REVIEW_DIFF_MAX, VERDICT_ISSUES, VERDICT_LGTM, diff_hash, pick_reviewer, read_verdict,

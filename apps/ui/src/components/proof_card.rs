@@ -120,6 +120,19 @@ pub fn ProofCard(change: ChangeSet) -> Element {
                         }
                     }
                 }
+                if !proof.big_files.is_empty() {
+                    dt { "Size" }
+                    dd { class: "proof-flag",
+                        title: "These files were already big and grew a lot. Splitting them keeps agents' context small.",
+                        for file in proof.big_files.iter() {
+                            div { key: "big-{file.path}",
+                                "\u{26a0} "
+                                code { "{file.path}" }
+                                " grew from {file.before} to {file.after} lines (+{file.after - file.before})"
+                            }
+                        }
+                    }
+                }
                 if proof.review.is_some() {
                     dt { "Review" }
                     dd { ReviewRow { proof: proof.clone() } }

@@ -6,8 +6,8 @@ use std::time::Instant;
 
 use legate_core::{
     ChecksState, JobAccess, JobRecord, JobStatus, JobType, Proof, ProofCheck, ProviderId,
-    ReviewState, SecondOpinion, SecondOpinionMode, diff_hash, pick_reviewer, read_verdict,
-    review_prompt, suggest_checks, test_guard,
+    ReviewState, SecondOpinion, SecondOpinionMode, big_files, diff_hash, pick_reviewer,
+    read_verdict, review_prompt, suggest_checks, test_guard,
 };
 use legate_git::Worktrees;
 use legate_lead::run_goal_check;
@@ -165,6 +165,11 @@ impl ChangePush {
             change_id: change_id.to_string(),
             job_id,
             guard: test_guard(&diff, &request),
+            big_files: big_files(&diff, |path| {
+                std::fs::read_to_string(folder.join(path))
+                    .ok()
+                    .map(|text| text.lines().count())
+            }),
             request,
             built_at: system_now_ms(),
             files: stats.map_or(0, |change| change.files.len()),

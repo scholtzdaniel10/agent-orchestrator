@@ -68,6 +68,62 @@ impl TestGuard {
     }
 }
 
+/// A file that was already big before the change and grew by a lot in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BigFile {
+    pub path: String,
+    pub before: usize,
+    pub after: usize,
+}
+
+/// A file this long is already big.
+pub const BIG_FILE_LINES: usize = 1_000;
+/// Growing a big file by this many lines or more is worth a flag.
+pub const BIG_FILE_GROWTH: usize = 300;
+
+/// The files in `diff` that had [`BIG_FILE_LINES`] or more and grew by [`BIG_FILE_GROWTH`] or
+/// more. `lines_now` counts a file's lines after the change; a file it cannot read is skipped.
+pub fn big_files(diff: &str, lines_now: impl Fn(&str) -> Option<usize>) -> Vec<BigFile> {
+    // Each file's path and net growth, read from its hunks.
+    let mut grown: Vec<(String, i64)> = Vec::new();
+    let mut in_hunk = false;
+    for line in diff.lines() {
+        if let Some(rest) = line.strip_prefix("diff --git ") {
+            grown.push((diff_path(rest), 0));
+            in_hunk = false;
+        } else if line.starts_with("@@") {
+            in_hunk = true;
+        } else if let Some((path, growth)) = grown.last_mut() {
+            if !in_hunk {
+                if let Some(to) = line.strip_prefix("rename to ") {
+                    *path = to.trim_matches('"').to_string();
+                }
+            } else if line.starts_with('+') {
+                *growth += 1;
+            } else if line.starts_with('-') {
+                *growth -= 1;
+            }
+        }
+    }
+    grown
+        .into_iter()
+        .filter_map(|(path, growth)| {
+            let growth = usize::try_from(growth).ok()?;
+            if growth < BIG_FILE_GROWTH {
+                return None;
+            }
+            let after = lines_now(&path)?;
+            let before = after.checked_sub(growth)?;
+            (before >= BIG_FILE_LINES).then_some(BigFile {
+                path,
+                before,
+                after,
+            })
+        })
+        .collect()
+}
+
 /// Where the checks of a proof stand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -96,6 +152,9 @@ pub struct Proof {
     pub checks_state: ChecksState,
     pub checks: Vec<ProofCheck>,
     pub guard: TestGuard,
+    /// Files that were already big and grew a lot: a sign to split them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub big_files: Vec<BigFile>,
     /// The plan that wrote the change, so a second opinion can come from another vendor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writer: Option<ProviderId>,
@@ -182,6 +241,9 @@ impl Proof {
             }
         }
         out.push_str(&format!("- **Tests:** {}\n", guard_line(&self.guard)));
+        for file in &self.big_files {
+            out.push_str(&format!("- **Big files:** {}\n", big_file_line(file)));
+        }
         if let Some(review) = &self.review {
             let who = review.reviewer.label();
             let line = match review.state {
@@ -207,6 +269,17 @@ impl Proof {
         }
         out
     }
+}
+
+/// One plain line about a big file that grew, for the card and for Markdown.
+pub fn big_file_line(file: &BigFile) -> String {
+    format!(
+        "`{}` grew from {} to {} lines (+{})",
+        file.path,
+        file.before,
+        file.after,
+        file.after - file.before
+    )
 }
 
 /// One plain line about a test guard, for the card and for Markdown.
@@ -677,6 +750,48 @@ rename to src/b_test.go
     }
 
     #[test]
+    fn a_big_file_that_grew_300_lines_or_more_is_named() {
+        let grow = |path: &str, added: usize, removed: usize| {
+            let mut diff = format!(
+                "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,1 +1,1 @@\n"
+            );
+            diff.push_str(&"-old\n".repeat(removed));
+            diff.push_str(&"+new\n".repeat(added));
+            diff
+        };
+        let diff = [
+            grow("src/big.rs", 340, 20),
+            grow("src/small.rs", 900, 0),
+            grow("src/slow.rs", 299, 0),
+            grow("src/also_big.rs", 300, 0),
+        ]
+        .concat();
+        let now = |path: &str| match path {
+            "src/big.rs" => Some(4_320),
+            "src/small.rs" => Some(950),
+            "src/slow.rs" => Some(5_000),
+            "src/also_big.rs" => Some(1_300),
+            _ => None,
+        };
+        assert_eq!(
+            big_files(&diff, now),
+            [
+                BigFile {
+                    path: "src/big.rs".into(),
+                    before: 4_000,
+                    after: 4_320
+                },
+                BigFile {
+                    path: "src/also_big.rs".into(),
+                    before: 1_000,
+                    after: 1_300
+                },
+            ]
+        );
+        assert!(big_files(&grow("gone.rs", 400, 0), |_| None).is_empty());
+    }
+
+    #[test]
     fn markdown_states_what_legate_ran() {
         let proof = Proof {
             change_id: "a1b2c3d4".into(),
@@ -695,6 +810,7 @@ rename to src/b_test.go
                 timed_out: false,
             }],
             guard: TestGuard::default(),
+            big_files: Vec::new(),
             writer: None,
             diff_hash: 0,
             review: None,
@@ -705,5 +821,19 @@ rename to src/b_test.go
         assert!(md.contains("3 files +41 −8"));
         assert!(md.contains("✓ `cargo test`: passed, run by Legate in 38 s"));
         assert!(md.contains("no test was changed or skipped"));
+        assert!(!md.contains("Big files"));
+        let proof = Proof {
+            big_files: vec![BigFile {
+                path: "src/big.rs".into(),
+                before: 4_000,
+                after: 4_320,
+            }],
+            ..proof
+        };
+        assert!(
+            proof
+                .markdown()
+                .contains("- **Big files:** `src/big.rs` grew from 4000 to 4320 lines (+320)\n")
+        );
     }
 }

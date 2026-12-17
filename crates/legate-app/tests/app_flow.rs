@@ -570,8 +570,9 @@ async fn an_edit_job_gets_a_proof_legate_ran_and_a_deleted_test_is_flagged() {
         "#[test]\nfn hi() {}\n",
     )
     .unwrap();
-    git(&fixture.repo, &["add", "tests"]);
-    git(&fixture.repo, &["commit", "-m", "a test"]);
+    std::fs::write(fixture.repo.join("notes.txt"), "a note\n".repeat(1_200)).unwrap();
+    git(&fixture.repo, &["add", "tests", "notes.txt"]);
+    git(&fixture.repo, &["commit", "-m", "a test and a big file"]);
     fixture.write_settings(&server.url);
     let app = AppHandle::start(fixture.options()).await.expect("start");
     // One check that passes and one that fails, both without a toolchain.
@@ -608,16 +609,30 @@ async fn an_edit_job_gets_a_proof_legate_ran_and_a_deleted_test_is_flagged() {
     assert!(!proof.checks[1].passed(), "{:?}", proof.checks[1]);
     assert!(!proof.checks_passed());
     assert!(!proof.guard.flagged(), "{:?}", proof.guard);
+    assert!(proof.big_files.is_empty());
 
     // Plant what a reward-hacking agent does: delete the test, then ask for the proof again.
     let folder = PathBuf::from(&proof_folder(&app, &change_id).await);
     std::fs::remove_file(folder.join("tests/greeting_test.rs")).unwrap();
+    // And grow the big file by 350 lines.
+    let mut notes = std::fs::read_to_string(folder.join("notes.txt")).unwrap();
+    notes.push_str(&"another note\n".repeat(350));
+    std::fs::write(folder.join("notes.txt"), notes).unwrap();
     app.prove_change(change_id.clone()).await.expect("prove");
     let proof = wait_proof(&app, &change_id, |proof| {
         proof.checks_state == legate_core::ChecksState::Done && proof.guard.flagged()
     })
     .await;
     assert_eq!(proof.guard.deleted, vec!["tests/greeting_test.rs"]);
+    assert_eq!(
+        proof.big_files,
+        [legate_core::BigFile {
+            path: "notes.txt".into(),
+            before: 1_200,
+            after: 1_550
+        }]
+    );
+    assert!(proof.markdown().contains("**Big files:** `notes.txt`"));
     assert_eq!(
         proof.request, "Write hello.txt",
         "a rebuild keeps the request"

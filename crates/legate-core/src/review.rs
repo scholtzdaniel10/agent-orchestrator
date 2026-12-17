@@ -279,6 +279,7 @@ mod tests {
                 timed_out: false,
             }],
             guard: TestGuard::default(),
+            big_files: Vec::new(),
             writer: Some(ProviderId::Grok),
             diff_hash: 7,
             review: None,
