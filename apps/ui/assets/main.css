@@ -1826,6 +1826,47 @@ textarea:disabled {
   cursor: not-allowed;
 }
 
+/* Messages typed while the Lead replies, waiting their turn above the box. */
+.lead-queue {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lead-queued {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+
+.lead-queued-tag {
+  flex: none;
+  color: var(--signal);
+  font-size: 11px;
+}
+
+.lead-queued-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lead-queued-images {
+  flex: none;
+  color: var(--muted);
+}
+
 .composer {
   display: flex;
   flex: none;

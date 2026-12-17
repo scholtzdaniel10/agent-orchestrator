@@ -14,6 +14,7 @@ pub mod job_steps;
 pub mod large_chat;
 pub mod layout;
 pub mod layout_presets;
+pub mod lead_queue;
 pub mod log_place;
 pub mod new_task;
 pub mod plan_review;

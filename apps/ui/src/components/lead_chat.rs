@@ -19,6 +19,7 @@ use super::sidebar_menu::{MenuEntry, SidebarMenu};
 use super::star::{RayBurst, Star};
 use crate::api;
 use crate::logic::job_steps::{edited_files_summary, latest_step_title};
+use crate::logic::lead_queue::{self, Queued, QueuedImage};
 use crate::state::{self, use_store};
 
 #[component]
@@ -64,6 +65,10 @@ pub fn LeadChat(
     let mut send_error = use_signal(|| None::<String>);
     // Images picked for the next message (pasted, dropped or chosen), shown above the box.
     let mut attached = use_signal(Vec::<api::Attached>::new);
+    // Messages typed while the Lead replies, sent in order once it is free.
+    let mut queued = use_signal(|| {
+        crate::logic::project_workspace::read::<Vec<Queued>>(&project, "queue").unwrap_or_default()
+    });
     let mut drop_hover = use_signal(|| false);
     let mut stopping = use_signal(|| false);
     let mut choice = use_signal(|| "auto".to_string());
@@ -90,6 +95,10 @@ pub fn LeadChat(
         draft_project.set(project.clone());
         draft.set(
             crate::logic::project_workspace::read::<String>(&project, "draft").unwrap_or_default(),
+        );
+        queued.set(
+            crate::logic::project_workspace::read::<Vec<Queued>>(&project, "queue")
+                .unwrap_or_default(),
         );
         sending.set(false);
         send_ticket.set(send_ticket.get().wrapping_add(1));
@@ -195,6 +204,39 @@ pub fn LeadChat(
         });
     }
 
+    let composer = Composer {
+        store,
+        draft,
+        attached,
+        send_error,
+        live,
+        queued,
+        sending: sending.clone(),
+        send_ticket: send_ticket.clone(),
+    };
+    {
+        let composer = composer.clone();
+        use_effect(move || {
+            let busy = live.read().iter().any(|message| {
+                message.role == LeadRole::Lead && message.status == LeadStatus::Streaming
+            });
+            let waiting = !queued.read().is_empty();
+            if !waiting || busy || composer.sending.get() || *store.project_switching.read() {
+                return;
+            }
+            let Some(next) = queued.with_mut(|list| lead_queue::take_next(list, false)) else {
+                return;
+            };
+            composer.save_queue();
+            send_text(
+                &composer,
+                next.text.clone(),
+                next.images.iter().map(to_attached).collect(),
+                Some(next),
+            );
+        });
+    }
+
     let shown = live.read().clone();
     let mut stamp_sig = use_signal(String::new);
     let stamp = message_stamp(&shown);
@@ -261,8 +303,7 @@ pub fn LeadChat(
         Some(id) => !plan_available(Some(list), id),
     });
     let read_only = large_gate == crate::logic::large_chat::Gate::ReadOnly;
-    let send_disabled =
-        (draft_empty && attached.read().is_empty()) || lead_streaming || no_plan_ready || read_only;
+    let send_disabled = (draft_empty && attached.read().is_empty()) || no_plan_ready || read_only;
     let needs_confirm = large_gate == crate::logic::large_chat::Gate::Confirm;
     let show_models = store.prefs.read().cursor_models;
     let model_state = lead_model.read().clone();
@@ -488,13 +529,12 @@ pub fn LeadChat(
                                 class: "btn btn-primary btn-compact",
                                 r#type: "button",
                                 onclick: {
-                                    let sending = sending.clone();
-                                    let send_ticket = send_ticket.clone();
+                                    let composer = composer.clone();
                                     let chat_id = open_chat.as_ref().map(|chat| chat.id.clone());
                                     move |_| {
                                         large_confirmed.set(chat_id.clone());
                                         large_asking.set(false);
-                                        launch_send(store, draft, attached, send_error, live, sending.clone(), send_ticket.clone(), lead_streaming);
+                                        launch_send(&composer, lead_streaming);
                                     }
                                 },
                                 "Send"
@@ -542,17 +582,19 @@ pub fn LeadChat(
                     }
                 }
             }
+            if !queued.read().is_empty() {
+                {queued_list(&composer)}
+            }
             if let Some(message) = send_error.read().clone() {
                 pre { id: "lead-error", class: "output-error", role: "alert", "{message}" }
             }
             form {
                 class: "composer",
                 onsubmit: {
-                    let sending = sending.clone();
-                    let send_ticket = send_ticket.clone();
+                    let composer = composer.clone();
                     move |event| {
                         event.prevent_default();
-                        if needs_confirm { large_asking.set(true); } else { launch_send(store, draft, attached, send_error, live, sending.clone(), send_ticket.clone(), lead_streaming); }
+                        if needs_confirm { large_asking.set(true); } else { launch_send(&composer, lead_streaming); }
                     }
                 },
                 label { r#for: "lead-input",
@@ -626,12 +668,11 @@ pub fn LeadChat(
                             draft.set(text);
                         },
                         onkeydown: {
-                            let sending = sending.clone();
-                            let send_ticket = send_ticket.clone();
+                            let composer = composer.clone();
                             move |event| {
                                 if event.key() == Key::Enter && event.modifiers().contains(Modifiers::CONTROL) {
                                     event.prevent_default();
-                                    if needs_confirm { large_asking.set(true); } else { launch_send(store, draft, attached, send_error, live, sending.clone(), send_ticket.clone(), lead_streaming); }
+                                    if needs_confirm { large_asking.set(true); } else { launch_send(&composer, lead_streaming); }
                                 }
                             }
                         },
@@ -683,7 +724,9 @@ pub fn LeadChat(
                                 path { d: "M2 12l4-4 3 3 2-2 3 3" }
                             }
                         }
-                        span { class: "composer-hint", "Ctrl+Enter to send" }
+                        span { class: "composer-hint",
+                            if lead_streaming { "Ctrl+Enter to queue" } else { "Ctrl+Enter to send" }
+                        }
                         if can_stop {
                             button {
                                 class: "btn btn-quiet", r#type: "button",
@@ -724,7 +767,8 @@ pub fn LeadChat(
                             class: "btn btn-primary",
                             r#type: "submit",
                             disabled: send_disabled,
-                            "Send"
+                            title: if lead_streaming { "Send when the lead is free" } else { "" },
+                            if lead_streaming { "Queue" } else { "Send" }
                         }
                     }
                 }
@@ -836,69 +880,181 @@ impl Clone for LeadModels {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn launch_send(
+/// The composer's state, passed to the functions that send or queue its message.
+#[derive(Clone)]
+struct Composer {
     store: state::Store,
-    mut draft: Signal<String>,
-    mut attached: Signal<Vec<api::Attached>>,
-    mut send_error: Signal<Option<String>>,
-    mut live: Signal<Vec<LeadMessage>>,
+    draft: Signal<String>,
+    attached: Signal<Vec<api::Attached>>,
+    send_error: Signal<Option<String>>,
+    live: Signal<Vec<LeadMessage>>,
+    queued: Signal<Vec<Queued>>,
     sending: Rc<Cell<bool>>,
     send_ticket: Rc<Cell<u64>>,
-    streaming: bool,
-) {
+}
+
+impl Composer {
+    fn project(&self) -> String {
+        self.store
+            .project
+            .peek()
+            .as_ref()
+            .map(|p| p.path.clone())
+            .unwrap_or_default()
+    }
+
+    fn save_queue(&self) {
+        crate::logic::project_workspace::write(&self.project(), "queue", &*self.queued.peek());
+    }
+
+    /// Put text and images back in the box, after what is typed there now.
+    fn restore(&self, text: &str, images: Vec<api::Attached>) {
+        let (mut draft, mut attached) = (self.draft, self.attached);
+        let restored = crate::logic::project_workspace::restore_failed_draft(&draft.peek(), text);
+        crate::logic::project_workspace::write(&self.project(), "draft", &restored);
+        draft.set(restored);
+        if attached.peek().is_empty() {
+            attached.set(images);
+        }
+    }
+}
+
+fn to_attached(image: &QueuedImage) -> api::Attached {
+    api::Attached {
+        name: image.name.clone(),
+        data: image.data.clone(),
+    }
+}
+
+fn to_queued(image: &api::Attached) -> QueuedImage {
+    QueuedImage {
+        name: image.name.clone(),
+        data: image.data.clone(),
+    }
+}
+
+/// Send the box's message, or queue it while the Lead is replying.
+fn launch_send(composer: &Composer, streaming: bool) {
+    let (mut draft, mut attached, mut send_error) =
+        (composer.draft, composer.attached, composer.send_error);
     let text = draft();
-    let generation = *store.project_request.read();
-    let project = store
-        .project
-        .read()
-        .as_ref()
-        .map(|p| p.path.clone())
-        .unwrap_or_default();
     let images = attached();
-    if *store.project_switching.read()
-        || (text.trim().is_empty() && images.is_empty())
-        || streaming
-        || sending.get()
-    {
+    if *composer.store.project_switching.read() || (text.trim().is_empty() && images.is_empty()) {
         return;
     }
-    sending.set(true);
-    let ticket = send_ticket.get().wrapping_add(1);
-    send_ticket.set(ticket);
+    if streaming || composer.sending.get() {
+        let saved = images.iter().map(to_queued).collect();
+        let mut queued = composer.queued;
+        if queued.with_mut(|list| lead_queue::push(list, &text, saved)) {
+            composer.save_queue();
+            draft.set(String::new());
+            attached.set(Vec::new());
+            crate::logic::project_workspace::write(&composer.project(), "draft", &String::new());
+            send_error.set(None);
+        }
+        return;
+    }
     draft.set(String::new());
     attached.set(Vec::new());
-    crate::logic::project_workspace::write(&project, "draft", &String::new());
+    crate::logic::project_workspace::write(&composer.project(), "draft", &String::new());
+    send_text(composer, text, images, None);
+}
+
+/// Send `text` now. A message from the queue goes back to its front when the Lead turned out to
+/// be busy; any other failure puts the text back in the box.
+fn send_text(
+    composer: &Composer,
+    text: String,
+    images: Vec<api::Attached>,
+    from_queue: Option<Queued>,
+) {
+    let composer = composer.clone();
+    let store = composer.store;
+    let generation = *store.project_request.read();
+    composer.sending.set(true);
+    let ticket = composer.send_ticket.get().wrapping_add(1);
+    composer.send_ticket.set(ticket);
+    let mut send_error = composer.send_error;
     send_error.set(None);
     spawn(async move {
         let result = api::send_lead(&text, &images).await;
-        if result.is_err() {
-            let current = crate::logic::project_workspace::read::<String>(&project, "draft")
-                .unwrap_or_default();
-            let restored = crate::logic::project_workspace::restore_failed_draft(&current, &text);
-            crate::logic::project_workspace::write(&project, "draft", &restored);
-        }
-        if send_ticket.get() != ticket {
+        if composer.send_ticket.get() != ticket {
             return;
         }
         // Canceling a folder chooser changes the request generation, but not this send.
-        sending.set(false);
+        composer.sending.set(false);
         if *store.project_request.read() != generation {
             return;
         }
         match result {
-            Ok(message) => live.with_mut(|list| upsert_message(list, message)),
-            Err(err) => {
-                let restored =
-                    crate::logic::project_workspace::restore_failed_draft(&draft(), &text);
-                draft.set(restored);
-                if attached.peek().is_empty() {
-                    attached.set(images);
-                }
-                send_error.set(Some(error_text(&err)));
+            Ok(message) => {
+                let mut live = composer.live;
+                live.with_mut(|list| upsert_message(list, message));
             }
+            Err(err) => match from_queue {
+                Some(item) if lead_queue::lead_was_busy(&err) => {
+                    let mut queued = composer.queued;
+                    queued.with_mut(|list| lead_queue::put_back(list, item));
+                    composer.save_queue();
+                }
+                _ => {
+                    composer.restore(&text, images);
+                    send_error.set(Some(error_text(&err)));
+                }
+            },
         }
     });
+}
+
+/// Messages waiting for the Lead, each with Edit (back into the box) and Remove.
+fn queued_list(composer: &Composer) -> Element {
+    let list = composer.queued.read().clone();
+    rsx! {
+        ul { class: "lead-queue", aria_label: "Queued messages",
+            for item in list {
+                {
+                    let (edit, remove) = (composer.clone(), composer.clone());
+                    let images = item.images.len();
+                    let id = item.id;
+                    rsx! {
+                        li { class: "lead-queued", key: "{id}",
+                            span { class: "lead-queued-tag", "Queued" }
+                            span { class: "lead-queued-text", title: "{item.text}", "{item.text}" }
+                            if images > 0 {
+                                span { class: "lead-queued-images",
+                                    if images == 1 { "1 image" } else { "{images} images" }
+                                }
+                            }
+                            button {
+                                class: "btn btn-quiet btn-compact",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    let mut queued = edit.queued;
+                                    if let Some(item) = queued.with_mut(|list| lead_queue::remove(list, id)) {
+                                        edit.save_queue();
+                                        edit.restore(&item.text, item.images.iter().map(to_attached).collect());
+                                    }
+                                },
+                                "Edit"
+                            }
+                            button {
+                                class: "btn btn-quiet btn-compact",
+                                r#type: "button",
+                                aria_label: "Remove queued message",
+                                onclick: move |_| {
+                                    let mut queued = remove.queued;
+                                    if queued.with_mut(|list| lead_queue::remove(list, id)).is_some() {
+                                        remove.save_queue();
+                                    }
+                                },
+                                "Remove"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn new_chat_entries(
