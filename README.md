@@ -308,6 +308,7 @@ Top-level fields the app reads and writes:
 | `project` / `projects` | Active project path and the project list |
 | `models` | Per-provider model id (`claude`, `codex`, `cursor`, `grok`, `local`) |
 | `leadModels` | Optional lead-only model, separate from the worker model |
+| `leadEfforts` | Optional lead-only effort per plan (Claude's `--effort`, Codex's `model_reasoning_effort`) |
 | `lead` | Lead plan id |
 | `leadAccess` | `read`, `edit`, or `full` |
 | `skillFolders` | Extra skill directories loaded only into agents Legate starts |

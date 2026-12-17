@@ -110,6 +110,19 @@ impl Settings {
         self.write_model("leadModels", provider, model)
     }
 
+    /// How hard the Lead thinks on this plan (the CLI's `--effort`); `None` keeps the CLI's own.
+    pub fn lead_effort(&self, provider: ProviderId) -> Option<String> {
+        self.stored_model("leadEfforts", provider)
+    }
+
+    pub fn set_lead_effort(
+        &mut self,
+        provider: ProviderId,
+        effort: Option<&str>,
+    ) -> Result<(), SettingsError> {
+        self.write_model("leadEfforts", provider, effort)
+    }
+
     pub fn project(&self) -> Option<String> {
         match self.data.get("project").and_then(Value::as_str) {
             Some(value) if !value.is_empty() => Some(value.to_string()),
@@ -683,6 +696,30 @@ mod tests {
         assert!(!is_valid_model(&"a".repeat(201)));
         assert!(!is_valid_model("--force"));
         assert!(!is_valid_model(""));
+    }
+
+    #[test]
+    fn lead_effort_is_kept_per_plan_and_cleared_with_none() {
+        let temp = Temp::new();
+        let path = temp.file();
+        let mut settings = Settings::open(&path);
+        settings
+            .set_lead_effort(ProviderId::Claude, Some("xhigh"))
+            .unwrap();
+        assert_eq!(
+            Settings::open(&path)
+                .lead_effort(ProviderId::Claude)
+                .as_deref(),
+            Some("xhigh")
+        );
+        assert_eq!(settings.lead_effort(ProviderId::Codex), None);
+        assert!(
+            settings
+                .set_lead_effort(ProviderId::Claude, Some("--max"))
+                .is_err()
+        );
+        settings.set_lead_effort(ProviderId::Claude, None).unwrap();
+        assert_eq!(Settings::open(&path).lead_effort(ProviderId::Claude), None);
     }
 
     #[test]

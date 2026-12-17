@@ -43,20 +43,7 @@ impl CodexAdapter {
     }
 
     pub async fn list_models(&self) -> Vec<ModelOption> {
-        let home = std::env::var_os("CODEX_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("USERPROFILE")
-                    .or_else(|| std::env::var_os("HOME"))
-                    .map(|p| std::path::PathBuf::from(p).join(".codex"))
-            });
-        let Some(home) = home else {
-            return Vec::new();
-        };
-        let Ok(bytes) = tokio::fs::read(home.join("models_cache.json")).await else {
-            return Vec::new();
-        };
-        let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+        let Some(value) = models_cache().await else {
             return Vec::new();
         };
         value["models"]
@@ -72,6 +59,14 @@ impl CodexAdapter {
                 })
             })
             .collect()
+    }
+
+    /// The effort levels the CLI's cached models support.
+    pub async fn list_efforts(&self) -> Vec<String> {
+        models_cache()
+            .await
+            .map(|value| efforts_in_cache(&value))
+            .unwrap_or_default()
     }
 
     /// The plan's 5-hour and weekly windows, asked from `codex app-server`. Runs no turn.
@@ -334,6 +329,15 @@ fn run_args(opts: &RunOptions) -> Vec<String> {
     if let Some(model) = &opts.model {
         args.extend(["--model".into(), model.clone()]);
     }
+    if let Some(effort) = &opts.effort {
+        args.extend([
+            "-c".into(),
+            format!(
+                "model_reasoning_effort={}",
+                serde_json::to_string(effort).unwrap_or_default()
+            ),
+        ]);
+    }
     if let Some(bridge) = &opts.bridge {
         args.extend([
             "-c".into(),
@@ -535,10 +539,53 @@ fn is_limit(text: &str) -> bool {
     .any(|word| text.contains(word))
 }
 
+/// `models_cache.json` in the Codex home, where the CLI keeps the models it can run.
+async fn models_cache() -> Option<Value> {
+    let home = std::env::var_os("CODEX_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("USERPROFILE")
+                .or_else(|| std::env::var_os("HOME"))
+                .map(|p| std::path::PathBuf::from(p).join(".codex"))
+        })?;
+    let bytes = tokio::fs::read(home.join("models_cache.json")).await.ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Every effort level a visible cached model lists, first seen first.
+/// ponytail: one list for all models; filter by the chosen model if a level a model lacks errors.
+fn efforts_in_cache(value: &Value) -> Vec<String> {
+    let mut levels: Vec<String> = Vec::new();
+    let models = value["models"].as_array().into_iter().flatten();
+    for model in models.filter(|model| model["hidden"].as_bool() != Some(true)) {
+        let listed = model["supported_reasoning_levels"]
+            .as_array()
+            .into_iter()
+            .flatten();
+        for level in listed.filter_map(|level| level["effort"].as_str()) {
+            if !levels.iter().any(|seen| seen == level) {
+                levels.push(level.to_string());
+            }
+        }
+    }
+    levels
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use legate_core::BridgeInfo;
+
+    #[test]
+    fn efforts_are_every_level_the_cached_models_list_in_order() {
+        let cache = serde_json::json!({ "models": [
+            { "slug": "a", "supported_reasoning_levels": [{ "effort": "low" }, { "effort": "high" }] },
+            { "slug": "b", "supported_reasoning_levels": [{ "effort": "high" }, { "effort": "ultra" }] },
+            { "slug": "c", "hidden": true, "supported_reasoning_levels": [{ "effort": "secret" }] },
+        ]});
+        assert_eq!(efforts_in_cache(&cache), ["low", "high", "ultra"]);
+        assert!(efforts_in_cache(&serde_json::json!({})).is_empty());
+    }
     #[test]
     fn rate_limits_become_five_hour_and_seven_day_windows() {
         let result = serde_json::json!({ "rateLimits": {

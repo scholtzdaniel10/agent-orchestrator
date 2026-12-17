@@ -381,6 +381,26 @@ async fn run_args_cover_no_opts_resume_bridge_and_both() {
         .await,
         [owned(&base), owned(&["--model", "opus"])].concat()
     );
+
+    let effort_dir = root.join("effort");
+    support::mkdir(&effort_dir);
+    assert_eq!(
+        args_no_note(
+            &adapter,
+            &effort_dir,
+            &RunOptions {
+                model: Some("opus".to_string()),
+                effort: Some("xhigh".to_string()),
+                ..RunOptions::default()
+            }
+        )
+        .await,
+        [
+            owned(&base),
+            owned(&["--model", "opus", "--effort", "xhigh"])
+        ]
+        .concat()
+    );
     assert_eq!(
         args_no_note(
             &adapter,

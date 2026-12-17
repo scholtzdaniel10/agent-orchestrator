@@ -948,6 +948,43 @@ pub async fn get_lead_model(
 }
 
 #[tauri::command]
+pub async fn list_efforts(
+    shell: State<'_, Shell>,
+    provider: ProviderId,
+) -> Result<Vec<String>, String> {
+    shell
+        .backend()?
+        .list_efforts(provider)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn get_lead_effort(
+    shell: State<'_, Shell>,
+    provider: ProviderId,
+) -> Result<Option<String>, String> {
+    shell
+        .backend()?
+        .get_lead_effort(provider)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn set_lead_effort(
+    shell: State<'_, Shell>,
+    provider: ProviderId,
+    effort: Option<String>,
+) -> Result<(), String> {
+    shell
+        .backend()?
+        .set_lead_effort(provider, effort)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
 pub async fn set_lead_model(
     shell: State<'_, Shell>,
     provider: ProviderId,

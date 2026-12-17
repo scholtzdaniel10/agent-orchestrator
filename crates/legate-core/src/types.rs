@@ -332,6 +332,9 @@ pub struct RunOptions {
     pub bridge: Option<BridgeInfo>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Reasoning effort, one of the levels the CLI lists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edit: Option<bool>,
     /// Full access on a bridged run enables LEG IT! lead permissions.

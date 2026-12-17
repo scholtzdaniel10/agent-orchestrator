@@ -42,6 +42,8 @@ pub struct LeadOpts {
     pub prefer: Option<Rc<dyn Fn() -> Option<ProviderId>>>,
     pub now: Option<Rc<dyn Fn() -> i64>>,
     pub model_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
+    /// The Lead's effort for a plan, when the person chose one.
+    pub effort_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
     pub plan_check: Option<Rc<dyn PlanCheck>>,
     /// The context note for a project path, added to every turn's starting note.
     pub context_for: Option<legate_core::ContextFor>,
@@ -115,6 +117,7 @@ pub struct Lead {
     prefer: Option<Rc<dyn Fn() -> Option<ProviderId>>>,
     now: Rc<dyn Fn() -> i64>,
     model_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
+    effort_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
     plan_check: Option<Rc<dyn PlanCheck>>,
     context_for: Option<legate_core::ContextFor>,
     proving: Option<Proving>,
@@ -151,6 +154,7 @@ impl Lead {
                 .now
                 .unwrap_or_else(|| Rc::new(crate::goals::system_now)),
             model_for: opts.model_for,
+            effort_for: opts.effort_for,
             plan_check: opts.plan_check,
             context_for: opts.context_for,
             proving: opts.proving,
@@ -204,6 +208,7 @@ impl Lead {
                 prefer: self.prefer.clone(),
                 now: Some(self.now.clone()),
                 model_for: self.model_for.clone(),
+                effort_for: self.effort_for.clone(),
                 plan_check: self.plan_check.clone(),
                 context_for: self.context_for.clone(),
                 proving: self.proving.clone(),
@@ -1231,6 +1236,10 @@ impl Lead {
                 .model_for
                 .as_ref()
                 .and_then(|model_for| model_for(plan.provider)),
+            effort: self
+                .effort_for
+                .as_ref()
+                .and_then(|effort_for| effort_for(plan.provider)),
             context: self
                 .context_for
                 .as_ref()

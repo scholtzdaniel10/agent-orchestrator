@@ -434,6 +434,19 @@ impl World {
         })
     }
 
+    /// The effort levels a plan's CLI lists; empty when it takes none.
+    pub fn list_efforts(&self, provider: ProviderId) -> Task<Vec<String>> {
+        let claude = Rc::new(self.claude.clone());
+        let codex = self.codex.clone();
+        Box::pin(async move {
+            Ok(match provider {
+                ProviderId::Claude => claude.list_efforts().await,
+                ProviderId::Codex => codex.list_efforts().await,
+                ProviderId::Cursor | ProviderId::Grok | ProviderId::Local => Vec::new(),
+            })
+        })
+    }
+
     pub fn set_model(&self, provider: ProviderId, model: Option<String>) -> Task<()> {
         if let Some(model) = &model
             && !legate_core::is_valid_model(model)
@@ -1616,6 +1629,21 @@ impl World {
             .settings
             .borrow_mut()
             .set_lead_model(provider, model.as_deref())
+        {
+            Ok(()) => ready(Ok(())),
+            Err(err) => ready(Err(AppError::message(err.to_string()))),
+        }
+    }
+
+    pub fn get_lead_effort(&self, provider: ProviderId) -> Task<Option<String>> {
+        ready(Ok(self.settings.borrow().lead_effort(provider)))
+    }
+
+    pub fn set_lead_effort(&self, provider: ProviderId, effort: Option<String>) -> Task<()> {
+        match self
+            .settings
+            .borrow_mut()
+            .set_lead_effort(provider, effort.as_deref())
         {
             Ok(()) => ready(Ok(())),
             Err(err) => ready(Err(AppError::message(err.to_string()))),

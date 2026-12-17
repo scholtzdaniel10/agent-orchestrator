@@ -462,6 +462,19 @@ pub async fn set_lead_model(provider: ProviderId, model: Option<&str>) -> Result
     )
     .await
 }
+pub async fn list_efforts(provider: ProviderId) -> Result<Vec<String>, String> {
+    call("list_efforts", &json!({ "provider": provider })).await
+}
+pub async fn get_lead_effort(provider: ProviderId) -> Result<Option<String>, String> {
+    call("get_lead_effort", &json!({ "provider": provider })).await
+}
+pub async fn set_lead_effort(provider: ProviderId, effort: Option<&str>) -> Result<(), String> {
+    call(
+        "set_lead_effort",
+        &json!({ "provider": provider, "effort": effort }),
+    )
+    .await
+}
 pub async fn get_lead_access() -> Result<JobAccess, String> {
     call("get_lead_access", &json!({})).await
 }

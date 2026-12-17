@@ -716,3 +716,35 @@ async fn a_second_opinion_comes_from_another_vendor_read_only() {
 
     app.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_leads_effort_is_saved_per_plan_and_checked() {
+    let server = serve(false).await;
+    let fixture = Fixture::new();
+    fixture.write_settings(&server.url);
+    let app = AppHandle::start(fixture.options()).await.expect("start");
+    assert_eq!(app.get_lead_effort(ProviderId::Claude).await.unwrap(), None);
+    app.set_lead_effort(ProviderId::Claude, Some("xhigh".into()))
+        .await
+        .unwrap();
+    assert_eq!(
+        app.get_lead_effort(ProviderId::Claude)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("xhigh")
+    );
+    assert_eq!(app.get_lead_effort(ProviderId::Codex).await.unwrap(), None);
+    assert!(
+        app.set_lead_effort(ProviderId::Claude, Some("--max".into()))
+            .await
+            .is_err()
+    );
+    assert!(
+        app.list_efforts(ProviderId::Cursor)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    app.shutdown().await;
+}

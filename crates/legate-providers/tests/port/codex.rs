@@ -42,6 +42,7 @@ async fn a_manual_codex_lead_uses_your_sandbox_and_keeps_bridge_token_off_argv()
     let opts = RunOptions {
         access: Some(JobAccess::Edit),
         model: Some("test-model".into()),
+        effort: Some("xhigh".into()),
         resume: Some("known-thread".into()),
         bridge: Some(BridgeInfo {
             url: "http://127.0.0.1:9/mcp".into(),
@@ -55,6 +56,10 @@ async fn a_manual_codex_lead_uses_your_sandbox_and_keeps_bridge_token_off_argv()
     assert!(args.iter().all(|a| a != "--sandbox"));
     assert!(args.iter().any(|a| a == "approval_policy=\"never\""));
     assert!(args.windows(2).any(|a| a == ["--model", "test-model"]));
+    assert!(
+        args.windows(2)
+            .any(|a| a == ["-c", "model_reasoning_effort=\"xhigh\""])
+    );
     assert!(args.windows(2).any(|a| a == ["resume", "known-thread"]));
     assert!(args.iter().any(|a| a.contains("LEGATE_MCP_TOKEN")));
     assert!(!args.iter().any(|a| a.contains("private-bridge-token")));

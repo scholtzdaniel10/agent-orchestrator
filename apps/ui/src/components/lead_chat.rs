@@ -184,14 +184,10 @@ pub fn LeadChat(
             model_ticket.set(ticket);
             let model_ticket = model_ticket.clone();
             spawn(async move {
-                match tokio_join_models(provider).await {
-                    Ok((options, value)) => {
+                match load_lead_models(provider).await {
+                    Ok(models) => {
                         if model_ticket.get() == ticket {
-                            lead_model.set(Some(LeadModels {
-                                plan: provider,
-                                options,
-                                value,
-                            }));
+                            lead_model.set(Some(models));
                         }
                     }
                     Err(err) => {
@@ -312,6 +308,11 @@ pub fn LeadChat(
             .as_ref()
             .is_some_and(|model| model.plan.as_str() == choice());
     let model_options = model_options(model_state.as_ref(), &choice(), show_models);
+    let effort_options = model_state
+        .as_ref()
+        .filter(|_| model_shown)
+        .map(effort_options)
+        .unwrap_or_default();
     let heading = match direct {
         None => "Lead".to_string(),
         Some(id) => format!("Just {}", id.as_str()),
@@ -426,14 +427,35 @@ pub fn LeadChat(
                                     let Some(model) = lead_model.read().clone() else { return };
                                     let value = if next.is_empty() { None } else { Some(next) };
                                     let plan = model.plan;
-                                    lead_model.set(Some(LeadModels {
-                                        plan,
-                                        options: model.options.clone(),
-                                        value: value.clone(),
-                                    }));
+                                    lead_model.set(Some(LeadModels { value: value.clone(), ..model }));
                                     model_error.set(None);
                                     spawn(async move {
                                         if let Err(err) = api::set_lead_model(plan, value.as_deref()).await {
+                                            model_error.set(Some(error_text(&err)));
+                                        }
+                                    });
+                                }),
+                            }
+                        }
+                    }
+                    if effort_options.len() > 1 {
+                        span { class: "lead-option",
+                            label { r#for: "lead-effort", "Effort" }
+                            FieldSelect {
+                                id: "lead-effort".to_string(),
+                                class: "plan-choice lead-effort".to_string(),
+                                title: "How hard the lead thinks. More effort is slower and uses more of the plan.".to_string(),
+                                value: model_state.as_ref().and_then(|model| model.effort.clone()).unwrap_or_default(),
+                                disabled: lead_streaming,
+                                options: effort_options,
+                                on_change: Callback::new(move |next: String| {
+                                    let Some(model) = lead_model.read().clone() else { return };
+                                    let value = if next.is_empty() { None } else { Some(next) };
+                                    let plan = model.plan;
+                                    lead_model.set(Some(LeadModels { effort: value.clone(), ..model }));
+                                    model_error.set(None);
+                                    spawn(async move {
+                                        if let Err(err) = api::set_lead_effort(plan, value.as_deref()).await {
                                             model_error.set(Some(error_text(&err)));
                                         }
                                     });
@@ -864,20 +886,14 @@ fn LeadModeControl() -> Element {
     }
 }
 
+#[derive(Clone)]
 struct LeadModels {
     plan: ProviderId,
     options: Vec<ModelOption>,
     value: Option<String>,
-}
-
-impl Clone for LeadModels {
-    fn clone(&self) -> Self {
-        Self {
-            plan: self.plan,
-            options: self.options.clone(),
-            value: self.value.clone(),
-        }
-    }
+    /// The effort levels the plan's CLI lists; empty when it takes none.
+    efforts: Vec<String>,
+    effort: Option<String>,
 }
 
 /// The composer's state, passed to the functions that send or queue its message.
@@ -1603,12 +1619,32 @@ fn is_cursor_own(id: &str) -> bool {
         || id.starts_with("cursor-grok-")
 }
 
-async fn tokio_join_models(
-    provider: ProviderId,
-) -> Result<(Vec<ModelOption>, Option<String>), String> {
-    let options = api::list_models(provider).await?;
-    let value = api::get_lead_model(provider).await?;
-    Ok((options, value))
+async fn load_lead_models(provider: ProviderId) -> Result<LeadModels, String> {
+    Ok(LeadModels {
+        plan: provider,
+        options: api::list_models(provider).await?,
+        value: api::get_lead_model(provider).await?,
+        efforts: api::list_efforts(provider).await?,
+        effort: api::get_lead_effort(provider).await?,
+    })
+}
+
+/// The Effort picker: the CLI's own default, then each level it lists, and a saved one it no
+/// longer lists so the choice still shows.
+fn effort_options(model: &LeadModels) -> Vec<SelectOption> {
+    let mut levels = model.efforts.clone();
+    if let Some(saved) = &model.effort
+        && !levels.contains(saved)
+    {
+        levels.push(saved.clone());
+    }
+    std::iter::once(SelectOption::new("", "CLI default"))
+        .chain(
+            levels
+                .into_iter()
+                .map(|level| SelectOption::new(level.clone(), level)),
+        )
+        .collect()
 }
 
 fn upsert_message(list: &mut Vec<LeadMessage>, message: LeadMessage) {

@@ -80,6 +80,12 @@ impl ClaudeAdapter {
         ]
     }
 
+    /// The effort levels this CLI's `--help` lists.
+    pub async fn list_efforts(&self) -> Vec<String> {
+        let run = process::run_captured(&self.resolved_bin(), &["--help".to_string()]).await;
+        effort_levels(&run.stdout)
+    }
+
     pub fn interactive(&self, opts: &InteractiveOptions) -> InteractiveCommand {
         let bin = self.resolved_bin();
         let plugins = lock(&self.plugins).clone();
@@ -253,6 +259,10 @@ impl ClaudeAdapter {
         if let Some(model) = non_empty(&opts.model) {
             args.push("--model".to_string());
             args.push(model.to_string());
+        }
+        if let Some(effort) = non_empty(&opts.effort) {
+            args.push("--effort".to_string());
+            args.push(effort.to_string());
         }
         args.push("--append-system-prompt".to_string());
         let note = legate_note(opts.bridge.is_some(), opts.context.as_ref());
@@ -909,5 +919,40 @@ fn step(
         detail,
         ok,
         edit,
+    }
+}
+
+/// The levels in `--effort`'s help line, such as `(low, medium, high)`.
+fn effort_levels(help: &str) -> Vec<String> {
+    let Some(at) = help.find("--effort") else {
+        return Vec::new();
+    };
+    let rest = &help[at..];
+    // Only this flag's own text: stop at the next option line.
+    let rest = rest[1..].find("\n  -").map_or(rest, |end| &rest[..=end]);
+    let Some(open) = rest.find('(') else {
+        return Vec::new();
+    };
+    let Some(close) = rest[open..].find(')') else {
+        return Vec::new();
+    };
+    rest[open + 1..open + close]
+        .split(',')
+        .map(str::trim)
+        .filter(|level| !level.is_empty() && level.chars().all(|ch| ch.is_ascii_alphanumeric()))
+        .map(str::to_string)
+        .collect()
+}
+
+#[cfg(test)]
+mod effort_tests {
+    #[test]
+    fn effort_levels_come_from_the_help_text() {
+        let help = "  --effort <level>      Effort level for the current session\n                        (low, medium, high, xhigh, max)\n  --environment <id>    Something (else)\n";
+        assert_eq!(
+            super::effort_levels(help),
+            ["low", "medium", "high", "xhigh", "max"]
+        );
+        assert!(super::effort_levels("  --model <model>  (a, b)\n").is_empty());
     }
 }

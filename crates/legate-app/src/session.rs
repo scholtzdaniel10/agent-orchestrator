@@ -616,6 +616,7 @@ async fn boot(
         .and_then(ProviderId::parse);
     let prefer_settings = Rc::clone(&settings);
     let lead_model_settings = Rc::clone(&settings);
+    let lead_effort_settings = Rc::clone(&settings);
     let lead_project = project.borrow().clone();
     let lead = Lead::new(LeadOpts {
         adapters: vec![
@@ -637,6 +638,9 @@ async fn boot(
         model_for: Some(Rc::new(move |id| {
             let settings = lead_model_settings.borrow();
             settings.lead_model(id).or_else(|| settings.model(id))
+        })),
+        effort_for: Some(Rc::new(move |id| {
+            lead_effort_settings.borrow().lead_effort(id)
         })),
         plan_check: Some(Rc::new(GitPlanCheck(worktrees_dir.clone()))),
         context_for: Some(crate::context::note_for(&context_notes)),

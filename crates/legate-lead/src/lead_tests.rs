@@ -520,6 +520,7 @@ struct LeadEnv {
     now: Option<Rc<dyn Fn() -> i64>>,
     prefer: Option<Rc<dyn Fn() -> Option<ProviderId>>>,
     model_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
+    effort_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
     project: Option<Rc<dyn Fn() -> String>>,
     context_for: Option<legate_core::ContextFor>,
 }
@@ -586,6 +587,7 @@ fn open_lead(lanes: &[Lane], store: &Rc<Store>, env: LeadEnv) -> Rc<Lead> {
         prefer: env.prefer,
         now: env.now,
         model_for: env.model_for,
+        effort_for: env.effort_for,
         plan_check: None,
         context_for: env.context_for,
         proving: None,
@@ -2993,6 +2995,31 @@ fn a_report_waits_while_legate_proves_its_change_but_not_forever() {
     ));
     assert!(!super::report_waits(&changes, &|_: &str| false, 0));
     assert!(!super::report_waits(&[], &proving, 0));
+}
+
+#[test]
+fn a_lead_turn_runs_at_the_effort_chosen_for_its_plan() {
+    drive(async {
+        let cursor = Lane::new(
+            ProviderId::Cursor,
+            vec![events(vec![
+                init("sess-1", None),
+                result(true, "ok", Some("sess-1"), 1.0, 1),
+            ])],
+        );
+        let lane = cursor.clone();
+        let env = LeadEnv {
+            effort_for: Some(Rc::new(|id| {
+                (id == ProviderId::Cursor).then(|| "xhigh".to_string())
+            })),
+            ..LeadEnv::default()
+        };
+        with_lead(&[cursor], env, |lead, _store| async move {
+            lead.send("plan the work").await.unwrap();
+            assert_eq!(lane.calls()[0].opts.effort.as_deref(), Some("xhigh"));
+        })
+        .await;
+    });
 }
 
 #[test]
