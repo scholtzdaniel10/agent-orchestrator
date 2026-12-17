@@ -3,7 +3,7 @@
 #![allow(clippy::too_many_lines)]
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::path::Path;
 use std::rc::Rc;
@@ -588,6 +588,7 @@ fn open_lead(lanes: &[Lane], store: &Rc<Store>, env: LeadEnv) -> Rc<Lead> {
         model_for: env.model_for,
         plan_check: None,
         context_for: env.context_for,
+        proving: None,
     })
 }
 
@@ -2910,7 +2911,7 @@ fn a_plan_that_left_several_worktrees_asks_for_one_briefing_with_what_links_them
         }],
     };
 
-    let prompt = super::build_report(&jobs, false, Some(&coupling));
+    let prompt = super::build_report(&jobs, false, Some(&coupling), &HashMap::new());
 
     assert!(prompt.contains("2 worktrees wait for review."));
     assert!(prompt.contains("- src/auth.rs: \"Fix login\" (aaaa1111), \"Add OAuth\" (bbbb2222)"));
@@ -2922,9 +2923,76 @@ fn a_plan_that_left_several_worktrees_asks_for_one_briefing_with_what_links_them
 
 #[test]
 fn one_worktree_gets_the_plain_report() {
-    let prompt = super::build_report(&[edit_job("j1", "aaaa1111", "Fix login")], false, None);
+    let prompt = super::build_report(
+        &[edit_job("j1", "aaaa1111", "Fix login")],
+        false,
+        None,
+        &HashMap::new(),
+    );
     assert!(!prompt.contains("Plan review"));
     assert!(prompt.contains("This job left a change waiting for review."));
+}
+
+fn passed_proof(change: &str) -> legate_core::Proof {
+    legate_core::Proof {
+        change_id: change.into(),
+        job_id: Some("j1".into()),
+        request: "Fix login".into(),
+        built_at: 1,
+        files: 1,
+        insertions: 3,
+        deletions: 1,
+        checks_state: legate_core::ChecksState::Done,
+        checks: vec![legate_core::ProofCheck {
+            command: "cargo test".into(),
+            code: Some(0),
+            duration_ms: 38_000,
+            output_tail: String::new(),
+            timed_out: false,
+        }],
+        guard: Default::default(),
+        writer: None,
+        diff_hash: 0,
+        review: None,
+    }
+}
+
+#[test]
+fn a_report_carries_legates_proof_for_its_change() {
+    let proofs = HashMap::from([("aaaa1111".to_string(), passed_proof("aaaa1111"))]);
+    let prompt = super::build_report(
+        &[edit_job("j1", "aaaa1111", "Fix login")],
+        false,
+        None,
+        &proofs,
+    );
+    assert!(prompt.contains("### Proof (from Legate)"), "{prompt}");
+    assert!(
+        prompt.contains("`cargo test`: passed, run by Legate"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("not the worker's own claims"), "{prompt}");
+    let plain = super::build_report(
+        &[edit_job("j1", "aaaa1111", "Fix login")],
+        false,
+        None,
+        &HashMap::new(),
+    );
+    assert!(!plain.contains("Proof (from Legate)"));
+}
+
+#[test]
+fn a_report_waits_while_legate_proves_its_change_but_not_forever() {
+    let changes = vec!["aaaa1111".to_string()];
+    let proving = |id: &str| id == "aaaa1111";
+    assert!(super::report_waits(&changes, &proving, 0));
+    assert!(!super::report_waits(
+        &changes,
+        &proving,
+        super::PROOF_WAIT_MS
+    ));
+    assert!(!super::report_waits(&changes, &|_: &str| false, 0));
+    assert!(!super::report_waits(&[], &proving, 0));
 }
 
 #[test]

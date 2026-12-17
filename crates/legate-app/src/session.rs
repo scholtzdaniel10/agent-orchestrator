@@ -640,6 +640,10 @@ async fn boot(
         })),
         plan_check: Some(Rc::new(GitPlanCheck(worktrees_dir.clone()))),
         context_for: Some(crate::context::note_for(&context_notes)),
+        proving: Some({
+            let proving = Rc::clone(&change_push.proving);
+            Rc::new(move |change: &str| proving.borrow().contains_key(change))
+        }),
     });
     lead.set_off_plans(prefs.off_plans);
     lead.init()

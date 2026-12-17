@@ -20,8 +20,13 @@ use crate::prompts::LEAD_INSTRUCTIONS;
 use crate::routines::chat_plan;
 use crate::text::{fresh_id, tail_chars};
 
+/// Says whether Legate is still building the proof (running the checks) for a change.
+pub type Proving = Rc<dyn Fn(&str) -> bool>;
+
 pub const NO_PLAN: &str = "No plan is available for the lead right now.";
 const REPORT_OUTPUT_MAX: usize = 4000;
+/// How long a report waits for Legate's own checks on its changes before going without them.
+pub(crate) const PROOF_WAIT_MS: i64 = 30 * 60_000;
 const MAX_AUTO_ROUNDS: u64 = 5;
 const AUTO_ROUNDS: &str = "autoRounds";
 /// The step a running reply is on, under `LeadMessage::extra` (see `note_activity`).
@@ -40,12 +45,15 @@ pub struct LeadOpts {
     pub plan_check: Option<Rc<dyn PlanCheck>>,
     /// The context note for a project path, added to every turn's starting note.
     pub context_for: Option<legate_core::ContextFor>,
+    /// Legate is still building the proof (running the checks) for this change.
+    pub proving: Option<Proving>,
 }
 
 struct Pending {
     chat_id: String,
     lead_message_id: String,
     order: i64,
+    queued_at: i64,
 }
 
 struct ChatContext {
@@ -109,6 +117,9 @@ pub struct Lead {
     model_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
     plan_check: Option<Rc<dyn PlanCheck>>,
     context_for: Option<legate_core::ContextFor>,
+    proving: Option<Proving>,
+    /// A one-second re-check is already queued for reports waiting on proofs.
+    proof_wait: Cell<bool>,
     availability: Rc<Availability>,
     jobs: std::cell::RefCell<Rc<dyn JobSink>>,
     unsub: std::cell::RefCell<Option<Box<dyn FnOnce()>>>,
@@ -142,6 +153,8 @@ impl Lead {
             model_for: opts.model_for,
             plan_check: opts.plan_check,
             context_for: opts.context_for,
+            proving: opts.proving,
+            proof_wait: Cell::new(false),
             availability,
             jobs: std::cell::RefCell::new(Rc::new(EmptyJobs)),
             unsub: std::cell::RefCell::new(None),
@@ -193,6 +206,7 @@ impl Lead {
                 model_for: self.model_for.clone(),
                 plan_check: self.plan_check.clone(),
                 context_for: self.context_for.clone(),
+                proving: self.proving.clone(),
             },
             self.availability.clone(),
         )
@@ -1752,6 +1766,7 @@ impl Lead {
                 chat_id,
                 lead_message_id,
                 order,
+                queued_at: (self.now)(),
             });
             state.pending.sort_by_key(|item| item.order);
         }
@@ -1784,17 +1799,42 @@ impl Lead {
             }
         }
         self.state.borrow_mut().draining = true;
+        let mut waiting = false;
         loop {
             let next = {
                 let mut state = self.state.borrow_mut();
                 if state.busy || state.pending.is_empty() {
                     break;
                 }
-                state.pending.remove(0)
+                let now = (self.now)();
+                match state
+                    .pending
+                    .iter()
+                    .position(|item| !self.waits_for_proof(item, now))
+                {
+                    Some(at) => state.pending.remove(at),
+                    None => {
+                        waiting = true;
+                        break;
+                    }
+                }
             };
             self.run_report(&next.chat_id, &next.lead_message_id).await;
         }
         self.state.borrow_mut().draining = false;
+        if waiting {
+            // Every report left waits for Legate's checks: look again in a second.
+            if !self.proof_wait.replace(true)
+                && let Some(this) = self.this.upgrade()
+            {
+                tokio::task::spawn_local(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    this.proof_wait.set(false);
+                    this.drain().await;
+                });
+            }
+            return;
+        }
         let again = {
             let state = self.state.borrow();
             !state.pending.is_empty() && !state.busy
@@ -1802,6 +1842,26 @@ impl Lead {
         if again {
             self.spawn_drain();
         }
+    }
+
+    /// The report's changes are still being proved, and it has not waited too long.
+    fn waits_for_proof(&self, item: &Pending, now: i64) -> bool {
+        let Some(proving) = &self.proving else {
+            return false;
+        };
+        let changes = left_changes(&self.jobs_for(&item.lead_message_id));
+        report_waits(&changes, proving.as_ref(), now - item.queued_at)
+    }
+
+    /// Legate's proofs for these changes, where it built one.
+    fn proofs(&self, changes: &[String]) -> HashMap<String, legate_core::Proof> {
+        changes
+            .iter()
+            .filter_map(|change| {
+                let raw = self.store.get_proof(change).ok().flatten()?;
+                Some((change.clone(), serde_json::from_str(&raw).ok()?))
+            })
+            .collect()
     }
 
     async fn run_report(&self, chat_id: &str, source_id: &str) {
@@ -1834,6 +1894,7 @@ impl Lead {
             &jobs,
             self.availability.run_mode.get() == LeadMode::Legit,
             coupling.as_ref(),
+            &self.proofs(&left),
         );
         if self.load_chat(chat_id, false).is_err()
             || self
@@ -2154,7 +2215,17 @@ fn plan_review_lines(jobs: &[JobRecord], coupling: Option<&Coupling>) -> Vec<Str
     lines
 }
 
-fn build_report(jobs: &[JobRecord], legit: bool, coupling: Option<&Coupling>) -> String {
+/// A report waits while Legate proves any of its changes, up to [`PROOF_WAIT_MS`].
+fn report_waits(changes: &[String], proving: &dyn Fn(&str) -> bool, waited_ms: i64) -> bool {
+    waited_ms < PROOF_WAIT_MS && changes.iter().any(|change| proving(change))
+}
+
+fn build_report(
+    jobs: &[JobRecord],
+    legit: bool,
+    coupling: Option<&Coupling>,
+    proofs: &HashMap<String, legate_core::Proof>,
+) -> String {
     let mut lines = vec![
         if legit {
             "Worker jobs from an earlier turn have finished. LEG IT! is still on: this is not the moment to report unless the work is done."
@@ -2177,8 +2248,17 @@ fn build_report(jobs: &[JobRecord], legit: bool, coupling: Option<&Coupling>) ->
         if let Some(error) = &job.error {
             lines.push(format!("Error: {error}"));
         }
-        if job.edit == Some(true) && job.change.is_some() {
+        if job.edit == Some(true)
+            && let Some(change) = &job.change
+        {
             lines.push("This job left a change waiting for review.".to_string());
+            if let Some(proof) = proofs.get(change) {
+                lines.push(
+                    "Legate's proof for this change. Legate ran these checks itself: report them, not the worker's own claims."
+                        .to_string(),
+                );
+                lines.push(proof.markdown().trim_end().to_string());
+            }
         }
         if !job.output.is_empty() {
             if job.output.chars().count() > REPORT_OUTPUT_MAX {
