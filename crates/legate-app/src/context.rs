@@ -228,11 +228,11 @@ impl<G: CmdRun> ContextService<G> {
             return;
         };
         let entries = read_entries(&dir);
-        if !entries.is_empty() {
-            let _ = std::fs::write(
-                dir.join("index.md"),
-                index_lines(&entries).join("\n") + "\n",
-            );
+        let index = dir.join("index.md");
+        if entries.is_empty() {
+            let _ = std::fs::remove_file(index);
+        } else {
+            let _ = std::fs::write(index, index_lines(&entries).join("\n") + "\n");
         }
         let text = note_text(&dir.to_string_lossy(), &entries);
         if text.is_empty() {
@@ -279,10 +279,11 @@ impl<G: CmdRun> ContextService<G> {
         let _guard = lock.lock().await;
         let slug = match replaces {
             Some(slug) => {
-                if !is_slug(slug)
-                    || !slug.starts_with("decision-")
-                    || !entries.join(format!("{slug}.md")).is_file()
-                {
+                let saved = is_slug(slug)
+                    .then(|| std::fs::read_to_string(entries.join(format!("{slug}.md"))).ok())
+                    .flatten()
+                    .and_then(|text| parse_entry(slug, &text));
+                if saved.is_none_or(|entry| entry.kind != EntryKind::Decision) {
                     return Err(AppError::message(
                         "replaces must be the slug of a saved decision.",
                     ));
@@ -395,7 +396,13 @@ impl<G: CmdRun> ContextService<G> {
     }
 
     /// Create a private repo, or check that an existing one is private, then clone and link it.
-    pub async fn link(&self, name_with_owner: &str, create: bool) -> Result<(), AppError> {
+    /// The open `project` (empty for none) gets its note rebuilt and, if it scans on open, a scan.
+    pub async fn link(
+        &self,
+        name_with_owner: &str,
+        create: bool,
+        project: &str,
+    ) -> Result<(), AppError> {
         if !is_repo_name(name_with_owner) {
             return Err(AppError::message(BAD_NAME));
         }
@@ -426,8 +433,13 @@ impl<G: CmdRun> ContextService<G> {
             self.set_repos(repos)?;
         }
         let lock = self.lock(name_with_owner);
-        let _guard = lock.lock().await;
+        let guard = lock.lock().await;
         self.save_repo(name_with_owner, "setup").await;
+        drop(guard);
+        if !project.is_empty() {
+            self.refresh(project).await;
+            self.on_project_open(project).await;
+        }
         Ok(())
     }
 
@@ -481,7 +493,10 @@ impl<G: CmdRun> ContextService<G> {
         {
             return Err(AppError::message("That repo is not linked."));
         }
-        settings.folders.dedup();
+        let mut kept = std::collections::HashSet::new();
+        settings
+            .folders
+            .retain(|folder| kept.insert(folder.clone()));
         if settings.folders.len() > FOLDERS_MAX {
             return Err(AppError::message(format!(
                 "A project can have at most {FOLDERS_MAX} extra folders."
@@ -1203,7 +1218,7 @@ mod tests {
         let f = fixture_with(github);
         let err = f
             .service
-            .link("acme/open", false)
+            .link("acme/open", false, "")
             .await
             .expect_err("public");
         assert!(err.to_string().contains("public"), "{err}");
@@ -1212,6 +1227,118 @@ mod tests {
             f.service.settings.borrow().prefs().context_repos,
             ["acme/notes"]
         );
+    }
+
+    fn private_github() -> Github<impl CmdRun> {
+        Github::with(
+            FnRun::new(|_command, _args, _cwd| {
+                std::future::ready(CmdOut::ok("{\"isPrivate\":true}\n"))
+            }),
+            || "000000".to_string(),
+        )
+    }
+
+    #[tokio::test]
+    async fn linking_the_first_repo_scans_the_open_project() {
+        let f = fixture_with(private_github());
+        f.service
+            .settings
+            .borrow_mut()
+            .set_prefs(&serde_json::json!({"contextRepos": []}))
+            .expect("prefs");
+        f.remote_for("acme/new");
+        write(Path::new(&f.project), "README.md", "# Shop\n");
+        f.service
+            .link("acme/new", false, &f.project)
+            .await
+            .expect("link");
+        assert_eq!(f.jobs.submitted.borrow().len(), 1);
+        assert!(f.service.scanning(&f.project));
+    }
+
+    #[tokio::test]
+    async fn undoing_the_last_entry_removes_the_index() {
+        let f = fixture();
+        let one = f
+            .service
+            .save_decision(&f.project, "c1", "One", "One.", None, None)
+            .await
+            .expect("one");
+        let two = f
+            .service
+            .save_decision(&f.project, "c1", "Two", "Two.", None, None)
+            .await
+            .expect("two");
+        let index = f
+            .service
+            .project_dir(&f.project)
+            .await
+            .expect("dir")
+            .join("index.md");
+        f.service.undo(&f.project, &one.slug).await.expect("undo");
+        assert!(index.exists());
+        f.service.undo(&f.project, &two.slug).await.expect("undo");
+        assert!(!index.exists());
+    }
+
+    #[tokio::test]
+    async fn replaces_never_overwrites_a_file_entry() {
+        let f = fixture();
+        let entries = f
+            .service
+            .project_dir(&f.project)
+            .await
+            .expect("dir")
+            .join("entries");
+        let file = Entry {
+            slug: "decision-log".into(),
+            kind: EntryKind::File,
+            title: "Decision log".into(),
+            line: "Past decisions.".into(),
+            summary: "Read it.".into(),
+            path: Some("docs/decisions.md".into()),
+            outside: None,
+            computer: None,
+            hash: None,
+            source: "scout".into(),
+            updated: "2026-12-17".into(),
+        };
+        write(&entries, "decision-log.md", &render_entry(&file));
+        let before = fs::read_to_string(entries.join("decision-log.md")).expect("read");
+        assert!(
+            f.service
+                .save_decision(&f.project, "c1", "X", "Y.", None, Some("decision-log"))
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            fs::read_to_string(entries.join("decision-log.md")).expect("read"),
+            before
+        );
+    }
+
+    #[tokio::test]
+    async fn repeated_extra_folders_are_kept_once() {
+        let f = fixture();
+        let a = f.root.join("a");
+        let b = f.root.join("b");
+        fs::create_dir_all(&a).expect("mkdir");
+        fs::create_dir_all(&b).expect("mkdir");
+        let (a, b) = (
+            a.to_string_lossy().into_owned(),
+            b.to_string_lossy().into_owned(),
+        );
+        f.service
+            .set_project(
+                &f.project,
+                ProjectContextSettings {
+                    folders: vec![a.clone(), b.clone(), a.clone()],
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("set");
+        assert_eq!(f.service.project_settings(&f.project).folders, [a, b]);
     }
 
     fn write(dir: &Path, rel: &str, text: &str) {

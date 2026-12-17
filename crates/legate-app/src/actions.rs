@@ -768,8 +768,7 @@ impl World {
         let context = Rc::clone(&self.context);
         let project = self.project.borrow().clone();
         Box::pin(async move {
-            context.link(&name_with_owner, create).await?;
-            context.refresh(&project).await;
+            context.link(&name_with_owner, create, &project).await?;
             Ok(context.status(&project).await)
         })
     }
