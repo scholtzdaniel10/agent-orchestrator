@@ -177,10 +177,17 @@ impl ProviderAdapter for CodexAdapter {
                 screen.token.clone(),
             );
         }
-        let prompt = match screen {
-            Some(_) => format!("{prompt}\n\n{}", crate::computer::NOTE),
-            None => prompt.to_string(),
-        };
+        let tools = opts.tools.as_ref().filter(|_| opts.bridge.is_none());
+        if let Some(tools) = tools {
+            env.insert(crate::toolkit::CODEX_TOKEN_ENV.into(), tools.token.clone());
+        }
+        let mut prompt = prompt.to_string();
+        if screen.is_some() {
+            prompt = format!("{prompt}\n\n{}", crate::computer::NOTE);
+        }
+        if tools.is_some() {
+            prompt = format!("{prompt}\n\n{}", crate::toolkit::NOTE);
+        }
         process::spawn_cli(process::SpawnSpec {
             bin: self.bin.clone(),
             args: run_args(opts),
@@ -318,7 +325,18 @@ fn run_args(opts: &RunOptions) -> Vec<String> {
     if !lead {
         args.extend(["-c".into(), "mcp_servers={}".into()]);
         if let Some(screen) = &opts.computer {
-            args.extend(crate::computer::codex_overrides(screen));
+            args.extend(crate::mcp::codex_overrides(
+                crate::computer::SERVER,
+                crate::computer::CODEX_TOKEN_ENV,
+                screen,
+            ));
+        }
+        if let Some(tools) = &opts.tools {
+            args.extend(crate::mcp::codex_overrides(
+                crate::toolkit::SERVER,
+                crate::toolkit::CODEX_TOKEN_ENV,
+                tools,
+            ));
         }
         // The native Windows CLI requires an explicit backend when user config is ignored.
         // Use the supported legacy backend; MXC is not available on all installations.

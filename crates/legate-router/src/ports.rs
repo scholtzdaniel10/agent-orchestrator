@@ -100,3 +100,12 @@ pub trait Screens {
     fn open(&self, job: ScreenJob) -> BoxFuture<'_, Result<BridgeInfo, String>>;
     fn close(&self, job_id: &str) -> BoxFuture<'_, ()>;
 }
+
+/// Legate's code tools (outline, read_symbol, find_symbol, references) for a job's runs: an MCP
+/// server that opens only the folder the job runs in. The orchestrator opens one as a run
+/// starts and closes it when the job ends.
+pub trait Toolkits {
+    /// Serve the tools on `folder`. `None` when they cannot start; the run goes without them.
+    fn open(&self, job_id: &str, folder: &str) -> Option<BridgeInfo>;
+    fn close(&self, job_id: &str);
+}

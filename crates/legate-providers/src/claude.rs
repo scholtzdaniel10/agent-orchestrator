@@ -210,16 +210,24 @@ impl ClaudeAdapter {
             args.push("--resume".to_string());
             args.push(resume.to_string());
         }
-        // A worker with a screen reaches it through one MCP server of its own.
+        // A worker reaches its screen and Legate's code tools through MCP servers of their own.
         let screen = opts.computer.as_ref().filter(|_| opts.bridge.is_none());
-        if let Some(screen) = screen {
-            let config = crate::computer::write_claude_config(screen)?;
-            args.push("--mcp-config".to_string());
-            args.push(path_string(&config));
-            if job_access(opts) != JobAccess::Full {
-                args.push("--allowedTools".to_string());
-                args.push(crate::computer::claude_tools(screen).join(","));
+        let tools = opts.tools.as_ref().filter(|_| opts.bridge.is_none());
+        let mut allowed = Vec::new();
+        for (server, info) in [
+            (crate::computer::SERVER, screen),
+            (crate::toolkit::SERVER, tools),
+        ] {
+            if let Some(info) = info {
+                let config = crate::mcp::write_claude_config(server, info)?;
+                args.push("--mcp-config".to_string());
+                args.push(path_string(&config));
+                allowed.extend(crate::mcp::claude_tools(server, info));
             }
+        }
+        if !allowed.is_empty() && job_access(opts) != JobAccess::Full {
+            args.push("--allowedTools".to_string());
+            args.push(allowed.join(","));
         }
         if let Some(bridge) = &opts.bridge {
             std::fs::create_dir_all(cwd)?;
@@ -265,12 +273,14 @@ impl ClaudeAdapter {
             args.push(effort.to_string());
         }
         args.push("--append-system-prompt".to_string());
-        let note = legate_note(opts.bridge.is_some(), opts.context.as_ref());
-        args.push(if screen.is_some() {
-            format!("{note}\n\n{}", crate::computer::NOTE)
-        } else {
-            note
-        });
+        let mut note = legate_note(opts.bridge.is_some(), opts.context.as_ref());
+        if screen.is_some() {
+            note = format!("{note}\n\n{}", crate::computer::NOTE);
+        }
+        if tools.is_some() {
+            note = format!("{note}\n\n{}", crate::toolkit::NOTE);
+        }
+        args.push(note);
         let plugins = lock(&self.plugins).clone();
         let dirs = if opts.bridge.is_some() {
             &plugins.lead

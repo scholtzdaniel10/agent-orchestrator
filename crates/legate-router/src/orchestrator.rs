@@ -185,6 +185,8 @@ struct Inner {
     versions: HashMap<ProviderId, Option<String>>,
     /// Open screens, by job: the MCP server each job's runs reach their screen through.
     screen_bridges: HashMap<String, legate_core::BridgeInfo>,
+    /// Open code tools, by job.
+    tool_bridges: HashMap<String, legate_core::BridgeInfo>,
 }
 
 impl Inner {
@@ -213,6 +215,7 @@ impl Inner {
             problems: HashMap::new(),
             versions: HashMap::new(),
             screen_bridges: HashMap::new(),
+            tool_bridges: HashMap::new(),
         }
     }
 }
@@ -241,6 +244,7 @@ pub struct Orchestrator {
     on_changes: Option<Rc<dyn Fn()>>,
     owner_id: String,
     screens: std::cell::RefCell<Option<Rc<dyn crate::ports::Screens>>>,
+    toolkits: std::cell::RefCell<Option<Rc<dyn crate::ports::Toolkits>>>,
 }
 
 pub struct Subscription {
@@ -305,12 +309,18 @@ impl Orchestrator {
             on_changes: opts.on_changes,
             owner_id,
             screens: std::cell::RefCell::new(None),
+            toolkits: std::cell::RefCell::new(None),
         }))
     }
 
     /// Where jobs that use a computer get their screens. Without it such jobs run without one.
     pub fn set_screens(&self, screens: Rc<dyn crate::ports::Screens>) {
         *self.screens.borrow_mut() = Some(screens);
+    }
+
+    /// Where runs get Legate's code tools. Without it runs go without them.
+    pub fn set_toolkits(&self, toolkits: Rc<dyn crate::ports::Toolkits>) {
+        *self.toolkits.borrow_mut() = Some(toolkits);
     }
 
     pub fn owner_id(&self) -> &str {
@@ -1033,7 +1043,29 @@ impl Orchestrator {
         self.emit_status(job_id);
     }
 
-    /// Close the job's screen once the job has ended.
+    /// The job's code tools: the ones already open, or new ones on `folder`.
+    fn open_tools(&self, job_id: &str, folder: &str) -> Option<legate_core::BridgeInfo> {
+        if let Some(open) = self.inner.borrow().tool_bridges.get(job_id) {
+            return Some(open.clone());
+        }
+        let toolkits = self.toolkits.borrow().clone()?;
+        let opened = toolkits.open(job_id, folder)?;
+        self.inner
+            .borrow_mut()
+            .tool_bridges
+            .insert(job_id.to_string(), opened.clone());
+        Some(opened)
+    }
+
+    fn close_tools(&self, job_id: &str) {
+        let opened = self.inner.borrow_mut().tool_bridges.remove(job_id);
+        let toolkits = self.toolkits.borrow().clone();
+        if let (Some(_), Some(toolkits)) = (opened, toolkits) {
+            toolkits.close(job_id);
+        }
+    }
+
+    /// Close the job's screen and code tools once the job has ended.
     fn close_screen_if_done(&self, job_id: &str) {
         let done = {
             let inner = self.inner.borrow();
@@ -1045,6 +1077,7 @@ impl Orchestrator {
         if !done {
             return;
         }
+        self.close_tools(job_id);
         let opened = self.inner.borrow_mut().screen_bridges.remove(job_id);
         let screens = self.screens.borrow().clone();
         if let (Some(_), Some(screens)) = (opened, screens) {
@@ -1366,8 +1399,15 @@ impl Orchestrator {
             .runner(provider)
             .ok_or_else(|| io::Error::other(format!("no adapter for {}", provider.as_str())))?;
         let args = self.run_args(job_id);
-        let opts = self.run_options(job_id, provider);
-        let active = runner.start(&args, cwd, &opts)?;
+        let mut opts = self.run_options(job_id, provider);
+        opts.tools = self.open_tools(job_id, cwd);
+        let active = match runner.start(&args, cwd, &opts) {
+            Ok(active) => active,
+            Err(error) => {
+                self.close_tools(job_id);
+                return Err(error);
+            }
+        };
         let killer = active.killer();
         {
             let mut inner = self.inner.borrow_mut();

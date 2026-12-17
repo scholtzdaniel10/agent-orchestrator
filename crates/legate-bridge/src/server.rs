@@ -263,13 +263,22 @@ impl Drop for Finish {
 /// The returned [`Bridge`] is [`Send`]. Its accept loop is spawned on the
 /// current Tokio runtime, which must be a multi-thread runtime in the app.
 pub async fn start_bridge(tools: Vec<BridgeTool>) -> Result<Bridge, BridgeError> {
+    serve_bridge(tools)
+}
+
+/// [`start_bridge`] for callers that cannot wait: binding a loopback port does not block.
+/// Call it inside a Tokio runtime.
+pub fn serve_bridge(tools: Vec<BridgeTool>) -> Result<Bridge, BridgeError> {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<Bridge>();
     assert_send_sync::<BridgeTool>();
 
     let token = random_token()?;
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .await
+    let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .and_then(|listener| {
+            listener.set_nonblocking(true)?;
+            TcpListener::from_std(listener)
+        })
         .map_err(BridgeError::Bind)?;
     let port = listener.local_addr().map_err(BridgeError::Address)?.port();
     let names = tools.iter().map(|tool| tool.name.clone()).collect();

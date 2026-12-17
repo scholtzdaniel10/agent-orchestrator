@@ -11,12 +11,13 @@
 mod backend;
 mod error;
 mod server;
+pub mod toolkit;
 mod tools;
 
 pub use backend::{BackendError, BridgeBackend, NewDecision, NewJob, WorkerSnapshot};
 pub use error::{BridgeError, ToolError};
 pub use legate_core::BridgeInfo;
-pub use server::{Bridge, BridgeTool, ToolContent, ToolReply, start_bridge};
+pub use server::{Bridge, BridgeTool, ToolContent, ToolReply, serve_bridge, start_bridge};
 pub use tools::{
     APPROVE, GET_RESULT, GET_RESULT_DESCRIPTION, GET_RESULT_SCHEMA, GET_STATUS,
     GET_STATUS_DESCRIPTION, GET_STATUS_SCHEMA, LIST_WORKERS, LIST_WORKERS_DESCRIPTION,

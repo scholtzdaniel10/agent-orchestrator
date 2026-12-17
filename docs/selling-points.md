@@ -97,16 +97,24 @@ From `git diff <base>...<worktree>`, Legate lists changes to test files:
 ## 2. The Legate toolkit: scouts instead of whole files
 
 Some projects have files of 40,000 lines or more. An agent that reads one whole loses most of its
-context to it, and accuracy drops as irrelevant text piles up ("context rot"). Workers get no tools
-from Legate today.
+context to it, and accuracy drops as irrelevant text piles up ("context rot").
 
-A per-job MCP server, **legate-tools**, on the Lead's loopback bridge and opening only that job's
-worktree, gives every CLI and `liteagent`:
+Built: each running job gets its own loopback MCP server, **legate-tools**, that opens only the
+folder the job runs in (its worktree for an editing job) and closes when the job ends. Claude Code,
+Codex and the Cursor CLI get it next to a screen's `computer` server, with a note on when to use it:
 
 - `outline(path)`: the functions, types and their line ranges in a file, without the bodies.
-- `find_symbol(name)` and `references(name)`: where something is defined and used.
-- `read_symbol(path, name)`: one function or type, not the file around it.
-- `diagnostics`, and later `run(script)` (Code Mode in QuickJS: 10 s, 64 MB, no network).
+- `find_symbol(name)` and `references(name)`: where something is defined and used, across the files
+  git sees (tracked and new, not ignored).
+- `read_symbol(path, name)`: one function or type, not the file around it. `Parent::name` picks a
+  method.
+
+The outliner reads Rust, TypeScript/JavaScript, PHP, Go, Python and C-like files with a small
+lexer and brace or indent matching, not a parser. Checked on files of 1,700 to 3,400 lines in
+Rust, TypeScript and Python: every range starts on its declaration and ends on its closing line.
+
+Not yet: `liteagent` (local models have no MCP client), `diagnostics`, and `run(script)` (Code Mode
+in QuickJS: 10 s, 64 MB, no network).
 
 Tested first on the largest file in a real project. Public tests put symbol navigation at 15–66%
 fewer tokens; Legate claims a number only after its own bench (below).
@@ -142,8 +150,8 @@ plan turns `at_risk` (about to reset unused). Codex reports no quota, so it neve
 | 1a + 1b. Checks Legate runs, test guard, Proof card | about 2 days | built |
 | 1c. Second opinion from another vendor | about 1 day | built |
 | 1d. `legate proof` CLI, Lead reports cite the proof | half a day | built |
-| 2. Toolkit: outline, find_symbol, read_symbol | about 3 days | next |
-| 3. Bench | about 2 days | |
+| 2. Toolkit: outline, find_symbol, read_symbol | about 3 days | built |
+| 3. Bench | about 2 days | next |
 | 4. Warm start, big-file guard, split-file jobs | about 2 days | |
 | 5. Spare allowance | about a day | |
 

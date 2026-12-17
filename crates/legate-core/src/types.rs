@@ -349,6 +349,9 @@ pub struct RunOptions {
     /// The run's screen: an MCP server (`computer`) with the computer, browser and screen tools.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub computer: Option<BridgeInfo>,
+    /// Legate's code tools for a worker (`legate-tools`): outline, read_symbol and the like.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<BridgeInfo>,
     /// The project's context note and folders.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<crate::context::ContextNote>,

@@ -191,20 +191,28 @@ impl CursorAdapter {
             args.push("--force".to_string());
         }
         let screen = opts.computer.as_ref().filter(|_| opts.bridge.is_none());
-        let cleanup = match screen {
-            // A worker with a screen: its server and permission sit next to the edit ones.
-            Some(screen) => {
-                let (allow, deny): (&[&str], &[&str]) = if access == JobAccess::Edit {
-                    (&["Read(**)", "Write(**)"], &["Shell(*)"])
-                } else {
-                    (&[], &[])
-                };
-                let restore = crate::computer::cursor_files(cwd, screen, allow, deny)?;
-                args.push("--approve-mcps".to_string());
-                Some(Box::new(move || restore.restore()) as Box<dyn FnOnce() + Send>)
-            }
-            None if access == JobAccess::Edit && opts.bridge.is_none() => allow_edits(cwd)?,
-            None => None,
+        let tools = opts.tools.as_ref().filter(|_| opts.bridge.is_none());
+        let servers: Vec<(&str, &BridgeInfo)> = [
+            (crate::computer::SERVER, screen),
+            (crate::toolkit::SERVER, tools),
+        ]
+        .into_iter()
+        .filter_map(|(server, info)| info.map(|info| (server, info)))
+        .collect();
+        let cleanup = if !servers.is_empty() {
+            // A worker with Legate's servers: they and their permission sit next to the edit ones.
+            let (allow, deny): (&[&str], &[&str]) = if access == JobAccess::Edit {
+                (&["Read(**)", "Write(**)"], &["Shell(*)"])
+            } else {
+                (&[], &[])
+            };
+            let restore = crate::mcp::cursor_files(cwd, &servers, allow, deny)?;
+            args.push("--approve-mcps".to_string());
+            Some(Box::new(move || restore.restore()) as Box<dyn FnOnce() + Send>)
+        } else if access == JobAccess::Edit && opts.bridge.is_none() {
+            allow_edits(cwd)?
+        } else {
+            None
         };
         if let Some(bridge) = &opts.bridge {
             // The Lead keeps the person's own Cursor setup (global MCP servers and permissions)
@@ -243,10 +251,15 @@ impl CursorAdapter {
         let note = legate_note(opts.bridge.is_some(), opts.context.as_ref());
         let prompt = if resume.is_some() {
             prompt.to_string()
-        } else if screen.is_some() {
-            format!("{note}\n\n{prompt}\n\n{}", crate::computer::NOTE)
         } else {
-            format!("{note}\n\n{prompt}")
+            let mut prompt = format!("{note}\n\n{prompt}");
+            if screen.is_some() {
+                prompt = format!("{prompt}\n\n{}", crate::computer::NOTE);
+            }
+            if tools.is_some() {
+                prompt = format!("{prompt}\n\n{}", crate::toolkit::NOTE);
+            }
+            prompt
         };
         Ok(process::SpawnSpec {
             bin: self.resolved_bin(),

@@ -36,6 +36,33 @@ async fn codex_spawns_the_official_protocol_and_forwards_stdin() {
 }
 
 #[tokio::test]
+async fn a_codex_worker_gets_legates_code_tools_with_the_token_off_argv() {
+    let temp = support::Temp::new("codex-tools");
+    let adapter = CodexAdapter::new(Some(support::fake(&["argv"])));
+    let opts = RunOptions {
+        tools: Some(BridgeInfo {
+            url: "http://127.0.0.1:8/mcp".into(),
+            token: "private-tools-token".into(),
+            tools: vec!["outline".into()],
+        }),
+        ..RunOptions::default()
+    };
+    let mut run = adapter.run("job", "plan", temp.path(), &opts);
+    let args = support::cli_args(&mut run).await;
+    assert!(args.windows(2).any(|a| a
+        == [
+            "-c",
+            "mcp_servers.legate-tools.url=\"http://127.0.0.1:8/mcp\""
+        ]));
+    assert!(args.windows(2).any(|a| a
+        == [
+            "-c",
+            "mcp_servers.legate-tools.bearer_token_env_var=\"LEGATE_TOOLS_TOKEN\""
+        ]));
+    assert!(!args.iter().any(|a| a.contains("private-tools-token")));
+}
+
+#[tokio::test]
 async fn a_manual_codex_lead_uses_your_sandbox_and_keeps_bridge_token_off_argv() {
     let temp = support::Temp::new("codex-lead");
     let adapter = CodexAdapter::new(Some(support::fake(&["argv"])));

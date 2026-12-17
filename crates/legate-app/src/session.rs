@@ -577,6 +577,7 @@ async fn boot(
         hub: Arc::clone(&screens),
     }));
     crate::screens::forward(&screens, events.clone());
+    orch.set_toolkits(Rc::new(crate::toolkits::JobToolkits::default()));
     orch.init().await;
     let _ = change_push.orch.set(Rc::clone(&orch));
 

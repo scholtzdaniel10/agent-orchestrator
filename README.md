@@ -105,6 +105,8 @@ These are the workers in `ProviderId` (`crates/legate-core`). There are no API-k
 
 At least one of Git plus a signed-in cloud CLI, or a local server, is enough to run jobs. GitHub CLI (`gh`) is optional (clone and pull requests).
 
+Every Claude Code, Codex and Cursor job also gets Legate's code tools, an MCP server called `legate-tools` that opens only the job's folder: `outline` lists a file's functions and types with their line ranges, `read_symbol` returns one of them, and `find_symbol` and `references` find where a name is defined and used. Agents read a big file by item instead of whole.
+
 ## Computer use
 
 A job can work on a screen of its own: open a site, fill in a form, click through a sign-up flow, or check a running app. You watch it live in **Screens** and can take over at any time.
@@ -452,7 +454,7 @@ New interactive Codex terminals work. Automatic session restoration after restar
 - Full access runs shell commands in a job’s worktree without asking — only in folders you trust.
 - **Auto** and **LEG IT!** start the lead’s plans without Run. LEG IT! gives editing jobs full access, lets the lead edit the project and run commands, and opens Claude and Cursor terminals with `bypassPermissions` and `--force`, respectively. The first switch to LEG IT! in each window asks for confirmation.
 - On Windows and Linux, Legate starts jobs one at a time when enough memory is available and stops the newest running job if free memory drops critically low. The desktop app and the `legate` command both use this guard.
-- The lead’s MCP bridge listens on loopback only, with a fresh bearer token each start. So does each job screen’s MCP server, which closes with its screen.
+- The lead’s MCP bridge listens on loopback only, with a fresh bearer token each start. So does each job screen’s MCP server, which closes with its screen, and each job’s `legate-tools` server, which reads only that job’s folder and closes when the job ends.
 - Computer use runs Legate’s own browser profile, never yours. Driving your own desktop is off until you allow it, pauses while you use the mouse or keyboard, and shows a frame while it runs. Agents hand sign-ins, CAPTCHAs and payments to you.
 - The Files panel cannot leave the project or worktree folder.
 

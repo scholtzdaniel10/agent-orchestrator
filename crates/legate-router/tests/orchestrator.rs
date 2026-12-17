@@ -3725,6 +3725,79 @@ fn a_long_session_keeps_at_most_200_finished_jobs() {
     });
 }
 
+#[derive(Default)]
+struct FakeToolkits {
+    opened: RefCell<Vec<(String, String)>>,
+    closed: RefCell<Vec<String>>,
+}
+
+impl legate_router::Toolkits for FakeToolkits {
+    fn open(&self, job_id: &str, folder: &str) -> Option<legate_core::BridgeInfo> {
+        self.opened
+            .borrow_mut()
+            .push((job_id.to_string(), folder.to_string()));
+        Some(legate_core::BridgeInfo {
+            url: format!("http://127.0.0.1:8/{folder}"),
+            token: "t".to_string(),
+            tools: vec!["outline".to_string()],
+        })
+    }
+
+    fn close(&self, job_id: &str) {
+        self.closed.borrow_mut().push(job_id.to_string());
+    }
+}
+
+#[test]
+fn a_jobs_runs_get_code_tools_on_the_folder_they_run_in_closed_when_it_ends() {
+    drive(async {
+        for access in [JobAccess::Read, JobAccess::Edit] {
+            let claude = FakeAdapter::new(
+                ProviderId::Claude,
+                vec![Script {
+                    start_error: Some(io::Error::other("adapter exploded")),
+                    ..Script::default()
+                }],
+            );
+            let cursor = FakeAdapter::new(ProviderId::Cursor, vec![ok("done")]);
+            let opts = Opts {
+                workspaces: Some(trees(|_, job_id, _| Ok(slice_tree(job_id)))),
+                ..Opts::default()
+            };
+            with_orch(
+                vec![claude.clone(), cursor.clone()],
+                opts,
+                |orch, _| async move {
+                    let toolkits = Rc::new(FakeToolkits::default());
+                    orch.set_toolkits(toolkits.clone());
+                    let job = orch.submit(
+                        JobType::Planning,
+                        "read the code",
+                        Some(ProviderId::Claude),
+                        Some(SubmitAccess::Level(access)),
+                        SubmitExtra::default(),
+                    );
+                    orch.idle().await;
+                    assert_eq!(orch.get(&job.id).unwrap().status, JobStatus::Done);
+                    let folder = cursor.cwds.borrow()[0].clone();
+                    if access == JobAccess::Edit {
+                        assert!(folder.starts_with("wt/"), "{folder}");
+                    }
+                    let seen = cursor.options.borrow()[0].tools.clone().unwrap();
+                    assert_eq!(seen.url, format!("http://127.0.0.1:8/{folder}"));
+                    // The failed start's tools closed; the retry opened its own.
+                    assert_eq!(
+                        *toolkits.opened.borrow(),
+                        [(job.id.clone(), folder.clone()), (job.id.clone(), folder)]
+                    );
+                    assert_eq!(*toolkits.closed.borrow(), [job.id.clone(), job.id.clone()]);
+                },
+            )
+            .await;
+        }
+    });
+}
+
 struct FakeScreens {
     opened: RefCell<Vec<legate_router::ScreenJob>>,
     closed: RefCell<Vec<String>>,

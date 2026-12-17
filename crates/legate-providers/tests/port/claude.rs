@@ -989,7 +989,10 @@ async fn a_worker_with_a_screen_gets_only_the_screen_server_and_its_tools() {
             "screen".to_string(),
         ],
     };
-    let config = support::path_text(&legate_providers::computer::claude_config_path(&screen));
+    let config = support::path_text(&legate_providers::mcp::claude_config_path(
+        legate_providers::computer::SERVER,
+        &screen,
+    ));
     let read = screen_args(
         &adapter,
         root.path(),
@@ -1039,6 +1042,65 @@ async fn a_worker_with_a_screen_gets_only_the_screen_server_and_its_tools() {
         !full.contains(&"--allowedTools".to_string()),
         "full access needs no list"
     );
+}
+
+#[tokio::test]
+async fn a_worker_gets_legates_code_tools_beside_its_screen_in_one_allow_list() {
+    let root = support::Temp::new("ao-claude-tools");
+    let adapter = adapter(&["argv"]);
+    let screen = BridgeInfo {
+        url: "http://127.0.0.1:7/mcp".to_string(),
+        token: "screen-token".to_string(),
+        tools: vec!["computer".to_string()],
+    };
+    let tools = BridgeInfo {
+        url: "http://127.0.0.1:8/mcp".to_string(),
+        token: "tools-token".to_string(),
+        tools: vec!["outline".to_string(), "read_symbol".to_string()],
+    };
+    let args = screen_args(
+        &adapter,
+        root.path(),
+        &RunOptions {
+            computer: Some(screen.clone()),
+            tools: Some(tools.clone()),
+            ..RunOptions::default()
+        },
+    )
+    .await;
+    let configs: Vec<String> = args
+        .windows(2)
+        .filter(|pair| pair[0] == "--mcp-config")
+        .map(|pair| pair[1].clone())
+        .collect();
+    let tools_config =
+        legate_providers::mcp::claude_config_path(legate_providers::toolkit::SERVER, &tools);
+    assert_eq!(
+        configs,
+        [
+            support::path_text(&legate_providers::mcp::claude_config_path(
+                legate_providers::computer::SERVER,
+                &screen
+            )),
+            support::path_text(&tools_config),
+        ]
+    );
+    let written = std::fs::read_to_string(&tools_config).unwrap();
+    assert!(written.contains("\"legate-tools\"") && written.contains("Bearer tools-token"));
+    let allowed: Vec<&String> = args
+        .windows(2)
+        .filter(|pair| pair[0] == "--allowedTools")
+        .map(|pair| &pair[1])
+        .collect();
+    assert_eq!(
+        allowed,
+        ["mcp__computer__computer,mcp__legate-tools__outline,mcp__legate-tools__read_symbol"]
+    );
+    let note = args
+        .iter()
+        .position(|arg| arg == "--append-system-prompt")
+        .unwrap();
+    assert!(args[note + 1].ends_with(legate_providers::toolkit::NOTE));
 }
 
 /// A screen adds to the Legate note, so read the arguments as they are.
