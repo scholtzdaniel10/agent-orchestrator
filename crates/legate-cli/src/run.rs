@@ -90,7 +90,7 @@ async fn dispatch<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliError> 
             if unexpected(&parsed.args, command, drive) {
                 return Ok(2);
             }
-            status(drive).await
+            status(drive, parsed.flags.json).await
         }
         "job" => submit_job(parsed, drive).await,
         "jobs" => list_jobs(parsed, drive),
@@ -100,9 +100,10 @@ async fn dispatch<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliError> 
             if unexpected(&parsed.args, "changes", drive) {
                 return Ok(2);
             }
-            print_changes(drive).await
+            print_changes(drive, parsed.flags.json).await
         }
         "diff" => diff_change(parsed, drive).await,
+        "proof" => show_proof(parsed, drive).await,
         "merge" => merge_change(parsed, drive).await,
         "discard" => discard_change(parsed, drive).await,
         "pr" => open_pr(parsed, drive).await,
@@ -141,10 +142,30 @@ fn tested_of(id: ProviderId) -> &'static str {
     }
 }
 
-async fn status<D: Drive>(drive: &D) -> Result<i32, CliError> {
+/// One line of JSON on stdout, for scripts.
+fn print_json<D: Drive>(drive: &D, value: &impl serde::Serialize) -> Result<(), CliError> {
+    let json =
+        serde_json::to_string(value).map_err(|error| CliError::Message(error.to_string()))?;
+    drive.stdout(&format!("{json}\n"));
+    Ok(())
+}
+
+async fn status<D: Drive>(drive: &D, json: bool) -> Result<i32, CliError> {
     drive.init().await?;
     let now = drive.now();
     let plans = drive.plans().await?;
+    if json {
+        let jobs: Vec<crate::drive::JobRow> = drive
+            .jobs_newest(LOOKUP)
+            .into_iter()
+            .filter(|row| matches!(row.job.status, JobStatus::Running | JobStatus::Queued))
+            .collect();
+        print_json(
+            drive,
+            &serde_json::json!({ "project": drive.project(), "plans": plans, "jobs": jobs }),
+        )?;
+        return Ok(0);
+    }
     let mut lines: Vec<String> = plans
         .iter()
         .map(|plan| plan_line(plan, tested_of(plan.id), now, drive.color()))
@@ -236,6 +257,10 @@ fn list_jobs<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliError> {
     };
     let now = drive.now();
     let rows = drive.jobs_newest(limit);
+    if parsed.flags.json {
+        print_json(drive, &rows)?;
+        return Ok(0);
+    }
     if rows.is_empty() {
         drive.stderr("No jobs yet. Start one with: legate job \"<what to do>\"\n");
         return Ok(0);
@@ -267,9 +292,7 @@ fn search<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliError> {
     };
     let hits = drive.search(query, limit)?;
     if parsed.flags.json {
-        let json =
-            serde_json::to_string(&hits).map_err(|error| CliError::Message(error.to_string()))?;
-        drive.stdout(&format!("{json}\n"));
+        print_json(drive, &hits)?;
     } else {
         for hit in hits {
             let title = hit.title.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -333,8 +356,12 @@ fn show_job<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliError> {
     Ok(0)
 }
 
-async fn print_changes<D: Drive>(drive: &D) -> Result<i32, CliError> {
+async fn print_changes<D: Drive>(drive: &D, json: bool) -> Result<i32, CliError> {
     let changes = list_merged(drive).await?;
+    if json {
+        print_json(drive, &changes)?;
+        return Ok(0);
+    }
     if changes.is_empty() {
         drive.stderr("No changes waiting. Edits from jobs and worktrees show up here.\n");
         return Ok(0);
@@ -351,6 +378,21 @@ async fn diff_change<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliErro
         drive.stdout(&text);
     } else {
         drive.stdout(&format!("{text}\n"));
+    }
+    Ok(0)
+}
+
+/// What Legate itself checked on a change, for the person or a script.
+async fn show_proof<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliError> {
+    let hit = pick_change(&parsed, "proof", drive).await?;
+    let Some(proof) = hit.proof else {
+        drive.stderr("No proof yet. Legate builds one after a job edits this change.\n");
+        return Ok(1);
+    };
+    if parsed.flags.json {
+        print_json(drive, &proof)?;
+    } else {
+        drive.stdout(&proof.markdown());
     }
     Ok(0)
 }
@@ -427,7 +469,7 @@ async fn worktree<D: Drive>(parsed: Parsed, drive: &D) -> Result<i32, CliError> 
             if unexpected(&parsed.args, "worktree list", drive) {
                 return Ok(2);
             }
-            print_changes(drive).await
+            print_changes(drive, false).await
         }
         Some("path") => worktree_path(parsed, drive).await,
         Some("create") => worktree_create(parsed, drive).await,
@@ -654,6 +696,16 @@ async fn list_merged<D: Drive>(drive: &D) -> Result<Vec<ChangeSet>, CliError> {
 }
 
 async fn one_change<D: Drive>(parsed: &Parsed, key: &str, drive: &D) -> Result<String, CliError> {
+    pick_change(parsed, key, drive)
+        .await
+        .map(|change| change.id)
+}
+
+async fn pick_change<D: Drive>(
+    parsed: &Parsed,
+    key: &str,
+    drive: &D,
+) -> Result<ChangeSet, CliError> {
     let Some(token) = parsed.args.first() else {
         let missing = if key == "worktree path" {
             "Missing change id or name."
@@ -675,7 +727,10 @@ async fn one_change<D: Drive>(parsed: &Parsed, key: &str, drive: &D) -> Result<S
         })
         .collect();
     match legate_core::resolve_id(token, &items, "Change") {
-        legate_core::IdHit::Found { id } => Ok(id),
+        legate_core::IdHit::Found { id } => changes
+            .into_iter()
+            .find(|change| change.id == id)
+            .ok_or(CliError::Code(1)),
         legate_core::IdHit::Rejected { message } => {
             drive.stderr(&format!("{message}\n"));
             Err(CliError::Code(2))

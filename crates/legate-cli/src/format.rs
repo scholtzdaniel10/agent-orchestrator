@@ -6,7 +6,8 @@ use legate_core::{
 };
 
 /// A plan the way `planLine` sees it: `headroom` is allowance left, 0..1.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlanView {
     pub id: ProviderId,
     pub available: bool,

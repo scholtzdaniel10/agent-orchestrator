@@ -5,13 +5,14 @@ use crate::args::{self, ParseFail, Parsed};
 const FULL: &str = "\
 legate [--project <path>] <command>
 legate ui
-legate status
+legate status [--json]
 legate job \"<prompt>\" [--type planning|debugging|review|refactor|boilerplate] [--worker auto|claude|codex|cursor|grok|local] [--access read|edit|full] [--computer browser|visible-browser|virtual-desktop|my-desktop] [--json] [--quiet] [--verbose]
-legate jobs [--limit N]
+legate jobs [--limit N] [--json]
 legate search \"<text>\" [--limit N] [--json]
 legate show <job-id>
-legate changes
+legate changes [--json]
 legate diff <change-id>
+legate proof <change-id> [--json]
 legate merge <change-id>
 legate discard <change-id> [--yes]
 legate pr \"<title>\" [--body \"<text>\"]
@@ -28,16 +29,17 @@ legate --version";
 pub fn usage_for(key: Option<&str>) -> &'static str {
     match key {
         Some("ui") => "legate ui",
-        Some("status") => "legate status",
-        Some("plans") => "legate plans",
+        Some("status") => "legate status [--json]",
+        Some("plans") => "legate plans [--json]",
         Some("job") => {
             "legate job \"<prompt>\" [--type planning|debugging|review|refactor|boilerplate] [--worker auto|claude|codex|cursor|grok|local] [--access read|edit|full] [--computer browser|visible-browser|virtual-desktop|my-desktop] [--json] [--quiet] [--verbose]"
         }
-        Some("jobs") => "legate jobs [--limit N]",
+        Some("jobs") => "legate jobs [--limit N] [--json]",
         Some("search") => "legate search \"<text>\" [--limit N] [--json]",
         Some("show") => "legate show <job-id>",
-        Some("changes") => "legate changes",
+        Some("changes") => "legate changes [--json]",
         Some("diff") => "legate diff <change-id>",
+        Some("proof") => "legate proof <change-id> [--json]",
         Some("merge") => "legate merge <change-id>",
         Some("discard") => "legate discard <change-id> [--yes]",
         Some("pr") => "legate pr \"<title>\" [--body \"<text>\"]",

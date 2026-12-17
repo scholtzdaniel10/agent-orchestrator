@@ -46,9 +46,9 @@ async fn help_version_and_an_unknown_command() {
     assert!(unknown.err().contains("legate status"));
 
     let flag = Fake::new();
-    assert_eq!(go(&["status", "--json"], &flag).await, 2);
+    assert_eq!(go(&["goals", "--json"], &flag).await, 2);
     assert!(flag.err().contains("Unknown flag --json."));
-    assert!(flag.err().contains("legate status"));
+    assert!(flag.err().contains("legate goals"));
 }
 
 #[tokio::test]
@@ -876,4 +876,104 @@ async fn a_note_plans_again_n_stops_and_an_empty_answer_stops() {
             .out()
             .contains("Stopped by you. The work so far is in Changes.")
     );
+}
+
+fn ran_checks(change_id: &str) -> legate_core::Proof {
+    legate_core::Proof {
+        change_id: change_id.to_string(),
+        job_id: Some("j1".to_string()),
+        request: "Fix login".to_string(),
+        built_at: 1,
+        files: 1,
+        insertions: 3,
+        deletions: 1,
+        checks_state: legate_core::ChecksState::Done,
+        checks: vec![legate_core::ProofCheck {
+            command: "cargo test".to_string(),
+            code: Some(0),
+            duration_ms: 38_000,
+            output_tail: String::new(),
+            timed_out: false,
+        }],
+        guard: Default::default(),
+        writer: None,
+        diff_hash: 0,
+        review: None,
+    }
+}
+
+#[tokio::test]
+async fn proof_prints_the_checks_legate_ran_or_the_json() {
+    let mut proved = change("abcd1234");
+    proved.proof = Some(ran_checks("abcd1234"));
+
+    let text = Fake::new();
+    text.set_changes(vec![proved.clone()]);
+    text.set_ids(vec!["abcd1234".to_string()]);
+    assert_eq!(go(&["proof", "abcd"], &text).await, 0);
+    assert!(text.out().starts_with("### Proof (from Legate)"));
+    assert!(text.out().contains("`cargo test`: passed, run by Legate"));
+
+    let json = Fake::new();
+    json.set_changes(vec![proved.clone()]);
+    json.set_ids(vec!["abcd1234".to_string()]);
+    assert_eq!(go(&["proof", "abcd1234", "--json"], &json).await, 0);
+    let parsed: legate_core::Proof = serde_json::from_str(json.out().trim()).unwrap();
+    assert_eq!(parsed, ran_checks("abcd1234"));
+
+    let none = Fake::new();
+    none.set_changes(vec![change("abcd1234")]);
+    none.set_ids(vec!["abcd1234".to_string()]);
+    assert_eq!(go(&["proof", "abcd"], &none).await, 1);
+    assert!(none.err().contains("No proof yet"));
+
+    let missing = Fake::new();
+    assert_eq!(go(&["proof"], &missing).await, 2);
+    assert!(missing.err().contains("legate proof <change-id> [--json]"));
+}
+
+#[tokio::test]
+async fn status_jobs_and_changes_print_json_for_scripts() {
+    let status = Fake::new();
+    status.set_plans(vec![plan(ProviderId::Claude)]);
+    status.set_jobs(vec![
+        row(5, job("abcd9999-0000", JobStatus::Running)),
+        row(1, job("ffff0000-0000", JobStatus::Done)),
+    ]);
+    assert_eq!(go(&["status", "--json"], &status).await, 0);
+    let value: serde_json::Value = serde_json::from_str(status.out().trim()).unwrap();
+    assert_eq!(value["project"], "/proj");
+    assert_eq!(value["plans"][0]["id"], "claude");
+    assert_eq!(value["plans"][0]["available"], true);
+    assert_eq!(value["jobs"].as_array().unwrap().len(), 1, "only live jobs");
+    assert_eq!(value["jobs"][0]["id"], "abcd9999-0000");
+
+    let jobs = Fake::new();
+    jobs.set_jobs(vec![
+        row(5, job("abcd9999-0000", JobStatus::Running)),
+        row(1, job("ffff0000-0000", JobStatus::Done)),
+    ]);
+    assert_eq!(go(&["jobs", "--json", "--limit", "1"], &jobs).await, 0);
+    assert_eq!(jobs.limit(), 1);
+    let value: serde_json::Value = serde_json::from_str(jobs.out().trim()).unwrap();
+    assert_eq!(value.as_array().unwrap().len(), 2);
+    assert_eq!(value[0]["id"], "abcd9999-0000");
+    assert_eq!(value[0]["createdAt"], 5);
+    assert_eq!(value[0]["status"], "running");
+
+    let empty = Fake::new();
+    assert_eq!(go(&["jobs", "--json"], &empty).await, 0);
+    assert_eq!(empty.out(), "[]\n");
+    assert_eq!(go(&["changes", "--json"], &empty).await, 0);
+    assert_eq!(empty.out(), "[]\n[]\n");
+
+    let mut proved = change("abcd1234");
+    proved.proof = Some(ran_checks("abcd1234"));
+    let changes = Fake::new();
+    changes.set_changes(vec![proved]);
+    changes.set_ids(vec!["abcd1234".to_string()]);
+    assert_eq!(go(&["changes", "--json"], &changes).await, 0);
+    let value: serde_json::Value = serde_json::from_str(changes.out().trim()).unwrap();
+    assert_eq!(value[0]["id"], "abcd1234");
+    assert_eq!(value[0]["proof"]["checksState"], "done");
 }

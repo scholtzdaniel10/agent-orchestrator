@@ -47,17 +47,18 @@ const GLOBAL_FLAGS: &[&str] = &["project", "help", "version"];
 
 fn allowed(key: &str) -> Option<&'static [&'static str]> {
     Some(match key {
-        "ui" | "status" | "goals" | "show" | "changes" | "diff" | "merge" | "worktree"
-        | "worktree create" | "worktree list" | "worktree path" | "routine" | "routine list"
-        | "plans" => &[],
+        "ui" | "goals" | "show" | "diff" | "merge" | "worktree" | "worktree create"
+        | "worktree list" | "worktree path" | "routine" | "routine list" => &[],
+        "status" | "plans" | "changes" => &["json"],
         "job" => &[
             "type", "worker", "access", "computer", "json", "quiet", "verbose",
         ],
-        "jobs" => &["limit"],
+        "jobs" => &["limit", "json"],
         "search" => &["limit", "json"],
         "goal" => &["check", "rounds", "yes"],
         "discard" => &["yes"],
         "pr" => &["body"],
+        "proof" => &["json"],
         "routine run" => &["json", "quiet", "verbose"],
         _ => return None,
     })
@@ -463,9 +464,9 @@ mod tests {
 
     #[test]
     fn a_flag_the_command_does_not_take_is_unknown() {
-        let err = parse_args(&owned(&["jobs", "--json"])).unwrap_err();
+        let err = parse_args(&owned(&["goals", "--json"])).unwrap_err();
         assert_eq!(err.message, "Unknown flag --json.");
-        assert_eq!(err.command.as_deref(), Some("jobs"));
+        assert_eq!(err.command.as_deref(), Some("goals"));
     }
 
     #[test]

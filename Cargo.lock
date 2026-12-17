@@ -3898,6 +3898,7 @@ dependencies = [
  "legate-providers",
  "legate-store",
  "ratatui",
+ "serde",
  "serde_json",
  "tokio",
  "uuid",

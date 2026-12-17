@@ -77,11 +77,12 @@ From `git diff <base>...<worktree>`, Legate lists changes to test files:
 ### 1d. Where it shows
 
 - **Review** (beside the terminals) and **Changes**: the card above the diff.
-- **Copy proof**: the card as Markdown, for a pull request description. `legate pr` adds it on its
-  own.
+- **Copy proof**: the card as Markdown, for a pull request description. From a terminal:
+  `legate pr "<title>" --body "$(legate proof <change-id>)"`.
 - **CLI:** `legate proof <change-id>` prints the card; `--json` for scripts.
 - **Lead:** reports name the proof ("checks passed, Codex found 1 issue") instead of repeating the
-  worker's claims.
+  worker's claims. A report waits up to 30 minutes for Legate's checks on its changes, then goes
+  without them.
 
 ### Done when
 
@@ -140,8 +141,8 @@ plan turns `at_risk` (about to reset unused). Codex reports no quota, so it neve
 | --- | --- | --- |
 | 1a + 1b. Checks Legate runs, test guard, Proof card | about 2 days | built |
 | 1c. Second opinion from another vendor | about 1 day | built |
-| 1d. `legate proof` CLI, Lead reports cite the proof | half a day | next |
-| 2. Toolkit: outline, find_symbol, read_symbol | about 3 days | |
+| 1d. `legate proof` CLI, Lead reports cite the proof | half a day | built |
+| 2. Toolkit: outline, find_symbol, read_symbol | about 3 days | next |
 | 3. Bench | about 2 days | |
 | 4. Warm start, big-file guard, split-file jobs | about 2 days | |
 | 5. Spare allowance | about a day | |

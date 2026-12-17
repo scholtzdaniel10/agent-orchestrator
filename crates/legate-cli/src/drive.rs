@@ -50,10 +50,12 @@ impl From<&str> for DriveError {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct JobRow {
     /// Epoch ms from the store. `None` when the row has no timestamp.
     pub created_at: Option<i64>,
+    #[serde(flatten)]
     pub job: JobRecord,
 }
 

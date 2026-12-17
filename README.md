@@ -341,18 +341,19 @@ Top-level fields the app reads and writes:
 ```
 legate [--project <path>] <command>
 legate                       open the terminal UI (also: legate ui)
-legate status                each plan, and what is running here
-legate plans                 same as status
+legate status [--json]       each plan, and what is running here
+legate plans [--json]        same as status
 legate job "<prompt>" [--type planning|debugging|review|refactor|boilerplate]
                             [--worker auto|claude|codex|cursor|grok|local]
                             [--access read|edit|full]
                             [--computer browser|visible-browser|virtual-desktop|my-desktop]
                             [--json] [--quiet] [--verbose]
-legate jobs [--limit N]
+legate jobs [--limit N] [--json]
 legate search "<text>" [--limit N] [--json]
 legate show <job-id>
-legate changes
+legate changes [--json]
 legate diff <change-id>
+legate proof <change-id> [--json]
 legate merge <change-id>
 legate discard <change-id> [--yes]
 legate pr "<title>" [--body "<text>"]

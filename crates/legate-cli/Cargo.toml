@@ -19,6 +19,7 @@ legate-lead = { path = "../legate-lead" }
 legate-providers = { path = "../legate-providers" }
 legate-store = { path = "../legate-store" }
 ratatui = "0.29"
+serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 uuid = { workspace = true }

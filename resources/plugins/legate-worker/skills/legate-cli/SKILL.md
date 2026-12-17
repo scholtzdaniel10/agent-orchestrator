@@ -18,10 +18,12 @@ change nothing. Starting jobs, merging and discarding are for the person and the
 | `legate show <job-id>` | One job: prompt, every step it took, and its result |
 | `legate changes` | Open changes (one per worktree) with their files |
 | `legate diff <change-id>` | The full diff of one change |
+| `legate proof <change-id>` | The checks Legate ran on one change, its test guard and any second opinion |
 | `legate worktree list` | Worktrees with name, branch and folder |
 | `legate worktree path <id-or-name>` | The folder of one worktree |
 
 Add `--project <path>` when you are not inside the project or one of its worktrees.
+Add `--json` to `status`, `jobs`, `changes` or `proof` to read the result as JSON.
 
 ## Rules
 
