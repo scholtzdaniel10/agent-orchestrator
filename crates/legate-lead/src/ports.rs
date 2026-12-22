@@ -120,6 +120,8 @@ pub struct JobRequest {
     pub project: Option<String>,
     /// The job works on a screen.
     pub computer: Option<legate_core::ComputerUse>,
+    /// Held until a plan is about to reset with allowance left over.
+    pub when_spare: bool,
 }
 
 impl Default for JobRequest {
@@ -137,6 +139,7 @@ impl Default for JobRequest {
             group: None,
             project: None,
             computer: None,
+            when_spare: false,
         }
     }
 }

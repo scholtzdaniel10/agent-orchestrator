@@ -243,7 +243,7 @@ impl JobSink for OrchJobs {
                 title: request.title,
                 project: self.project.clone().or(request.project),
                 computer: request.computer,
-                when_spare: false,
+                when_spare: request.when_spare,
             },
         ))
     }

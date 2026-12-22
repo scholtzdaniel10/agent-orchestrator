@@ -145,8 +145,9 @@ plan turns `at_risk` (about to reset unused). Codex reports no quota, so it neve
 Built for jobs: the router holds a When spare job outside every plan's queue and checks on its
 5-second heartbeat; the first plan that turns `at_risk` takes it (a plan the person chose must be
 the one). A held job is not "busy", survives a restart, and an app takes over one whose command line
-has exited. In the app: New task → Background → When → On spare allowance. Not yet: routines,
-second opinions and the Lead's proposals.
+has exited. In the app: New task → Background → When → On spare allowance. The Lead can mark a
+planned job `whenSpare`, and the plan card has the same When choice. Not yet: routines and second
+opinions.
 
 ---
 

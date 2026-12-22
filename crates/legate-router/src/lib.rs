@@ -17,8 +17,8 @@ pub use ids::{RunningCounts, jobs_on_plan};
 pub use legate_core::{DEFAULT_MAX_PARALLEL, DEFAULT_PACE, plan_of};
 pub use orchestrator::{
     CwdSource, JOB_HEARTBEAT_MS, JOB_STALE_MS, JOB_WATCH_MS, Orchestrator, OrchestratorError,
-    OrchestratorOpts, SubmitAccess, SubmitExtra, Subscription, WatchGuard, WorkerInfo,
-    WorkerWindow,
+    OrchestratorOpts, SubmitAccess, SubmitExtra, Subscription, WAITING_FOR_SPARE, WatchGuard,
+    WorkerInfo, WorkerWindow,
 };
 pub use ports::{
     ActiveRun, BoxFuture, Clock, ExitStatus, RunJob, Runner, ScreenJob, Screens, Toolkits,

@@ -74,6 +74,8 @@ pub fn LeadPlan(
                             .map(|(value, label)| SelectOption::new(*value, *label))
                             .collect::<Vec<_>>();
                         let access_label_text = format!("Access for {title}");
+                        let when_label = format!("When {title} runs");
+                        let when_value = if job.when_spare { "spare" } else { "now" }.to_string();
                         let prompt_label = format!("Prompt for {title}");
                         rsx! {
                             li { key: "{index}", class: "lead-plan-card",
@@ -163,6 +165,22 @@ pub fn LeadPlan(
                                                         computer.url = url;
                                                         computer
                                                     });
+                                                }
+                                            });
+                                        }),
+                                    }
+                                    FieldSelect {
+                                        aria_label: when_label,
+                                        title: "On spare allowance: Legate holds the job until a plan is about to reset with allowance left over.",
+                                        value: when_value,
+                                        options: vec![
+                                            SelectOption::new("now", "Now"),
+                                            SelectOption::new("spare", "On spare allowance"),
+                                        ],
+                                        on_change: Callback::new(move |next: String| {
+                                            jobs.with_mut(|list| {
+                                                if let Some(item) = list.get_mut(index) {
+                                                    item.when_spare = next == "spare";
                                                 }
                                             });
                                         }),

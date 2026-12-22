@@ -543,6 +543,9 @@ pub struct ProposedJob {
     /// The job works on a screen: Legate's browser, a virtual desktop, or the person's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub computer: Option<crate::ComputerUse>,
+    /// Held until a plan is about to reset with allowance left over.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub when_spare: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

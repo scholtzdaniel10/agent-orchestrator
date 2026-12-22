@@ -490,7 +490,7 @@ impl JobSink for OrchJobs {
                 title: request.title,
                 project: request.project,
                 computer: request.computer,
-                when_spare: false,
+                when_spare: request.when_spare,
             },
         ))
     }
@@ -712,6 +712,7 @@ fn job(title: &str, prompt: &str) -> ProposedJob {
         worker: None,
         prompt: prompt.to_string(),
         computer: None,
+        when_spare: false,
     }
 }
 
@@ -2835,6 +2836,32 @@ fn a_proposed_plan_waits_for_run() {
                     .filter(|item| item.kind == Some(LeadMessageKind::Report))
                     .count(),
                 1
+            );
+        })
+        .await;
+    });
+}
+
+#[test]
+fn a_planned_job_marked_when_spare_waits_for_spare_allowance() {
+    drive(async move {
+        let cursor = Lane::new(ProviderId::Cursor, vec![done("lead-s", "Plan ready")]);
+        let claude = Lane::new(ProviderId::Claude, vec![]);
+        claude.set_signed_in(false);
+        with_orch(&cursor, &claude, |lead, orch, _store| async move {
+            let message = lead.send("tidy the docs later").await.unwrap();
+            let mut spare = job("Docs", "tidy the docs");
+            spare.when_spare = true;
+            lead.attach_proposal(&message.id, plan(vec![spare]))
+                .unwrap();
+            let started = lead.run_proposal(&message.id, None).unwrap();
+            assert_eq!(started.len(), 1);
+            let held = orch.get(&started[0].id).unwrap();
+            assert!(held.when_spare());
+            assert_eq!(held.status, JobStatus::Queued);
+            assert_eq!(
+                held.reason.as_deref(),
+                Some(legate_router::WAITING_FOR_SPARE)
             );
         })
         .await;

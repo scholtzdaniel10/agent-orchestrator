@@ -71,6 +71,7 @@ fn title_only_hit_keeps_a_matching_message_when_available() {
             worker: None,
             prompt: "Check spacing".into(),
             computer: None,
+            when_spare: false,
         }],
         status: ProposalStatus::Waiting,
         job_ids: None,

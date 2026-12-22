@@ -48,7 +48,7 @@ pub const SAVE_DECISION_DESCRIPTION: &str = "Save a decision the person just set
 pub const SAVE_DECISION_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["title","decision"],"properties":{"title":{"type":"string","minLength":1,"maxLength":80},"decision":{"type":"string","minLength":1,"maxLength":1500},"why":{"type":"string","maxLength":1000},"replaces":{"type":"string","maxLength":100}}}"#;
 
 /// Description of [`PROPOSE_JOBS`].
-pub const PROPOSE_JOBS_DESCRIPTION: &str = "Propose up to 4 jobs. The lead mode determines whether the plan starts immediately or waits for the person to press Run. Each job needs a short title (a few words), a type, an access level (read, edit or full; above the ceiling it is lowered), and a self-contained prompt, because the worker sees nothing else. Leave worker out to let the router choose, or name claude, cursor or grok. A job that must see or use a website or an app gets a computer: browser (Legate's own browser, in the background), visible-browser (the same, in a window the person can watch), virtual-desktop (a Linux desktop in the background) or my-desktop (the person's own screen, only if they allow it); url is where a browser starts. Call it once per turn with the whole plan and a one-line summary.";
+pub const PROPOSE_JOBS_DESCRIPTION: &str = "Propose up to 4 jobs. The lead mode determines whether the plan starts immediately or waits for the person to press Run. Each job needs a short title (a few words), a type, an access level (read, edit or full; above the ceiling it is lowered), and a self-contained prompt, because the worker sees nothing else. Leave worker out to let the router choose, or name claude, cursor or grok. A job that must see or use a website or an app gets a computer: browser (Legate's own browser, in the background), visible-browser (the same, in a window the person can watch), virtual-desktop (a Linux desktop in the background) or my-desktop (the person's own screen, only if they allow it); url is where a browser starts. Set whenSpare for work that can wait: Legate holds the job until a plan is about to reset with allowance left over, then runs it. Call it once per turn with the whole plan and a one-line summary.";
 
 /// Description of [`APPROVE`].
 pub const APPROVE_DESCRIPTION: &str =
@@ -67,7 +67,7 @@ pub const GET_RESULT_SCHEMA: &str = r#"{"type":"object","additionalProperties":f
 /// JSON schema for [`APPROVE`]: what Claude Code sends its permission prompt tool.
 pub const APPROVE_SCHEMA: &str = r#"{"type":"object","required":["tool_name"],"properties":{"tool_name":{"type":"string"},"input":{"type":"object"},"tool_use_id":{"type":"string"}}}"#;
 /// JSON schema for [`PROPOSE_JOBS`].
-pub const PROPOSE_JOBS_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["summary","jobs"],"properties":{"summary":{"type":"string","minLength":1,"maxLength":600},"jobs":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["title","type","prompt"],"properties":{"title":{"type":"string","minLength":1,"maxLength":80},"type":{"type":"string","enum":["planning","debugging","review","refactor","boilerplate"]},"access":{"type":"string","enum":["read","edit","full"]},"worker":{"type":"string","enum":["claude","cursor","grok"]},"prompt":{"type":"string","minLength":1,"maxLength":20000},"computer":{"type":"string","enum":["none","browser","visible-browser","virtual-desktop","my-desktop"]},"url":{"type":"string","maxLength":2000}}}}}}"#;
+pub const PROPOSE_JOBS_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["summary","jobs"],"properties":{"summary":{"type":"string","minLength":1,"maxLength":600},"jobs":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["title","type","prompt"],"properties":{"title":{"type":"string","minLength":1,"maxLength":80},"type":{"type":"string","enum":["planning","debugging","review","refactor","boilerplate"]},"access":{"type":"string","enum":["read","edit","full"]},"worker":{"type":"string","enum":["claude","cursor","grok"]},"prompt":{"type":"string","minLength":1,"maxLength":20000},"computer":{"type":"string","enum":["none","browser","visible-browser","virtual-desktop","my-desktop"]},"url":{"type":"string","maxLength":2000},"whenSpare":{"type":"boolean"}}}}}}"#;
 
 const MAX_PROMPT: usize = 20_000;
 const MAX_OUTPUT: usize = 6_000;
@@ -82,7 +82,14 @@ const ISO_MS: &[FormatItem<'static>] =
     format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z");
 
 const JOB_FIELDS: &[&str] = &[
-    "title", "type", "access", "worker", "prompt", "computer", "url",
+    "title",
+    "type",
+    "access",
+    "worker",
+    "prompt",
+    "computer",
+    "url",
+    "whenSpare",
 ];
 
 /// Which lead tools to publish.
@@ -575,6 +582,10 @@ fn proposed_job(raw: &Value, index: usize) -> Result<ProposedJob, ToolError> {
                 computer
             }
         },
+        when_spare: item
+            .get("whenSpare")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     })
 }
 

@@ -647,7 +647,7 @@ async fn with_propose_the_lead_gets_propose_jobs_instead_of_send_job_and_nothing
             "summary": "Split the router",
             "jobs": [
                 {"title": "Queue", "type": "refactor", "access": "full", "prompt": "Move the queue"},
-                {"title": "Review", "type": "review", "worker": "claude", "prompt": "Check it"}
+                {"title": "Review", "type": "review", "worker": "claude", "prompt": "Check it", "whenSpare": true}
             ]
         }),
     )
@@ -677,6 +677,7 @@ async fn with_propose_the_lead_gets_propose_jobs_instead_of_send_job_and_nothing
                     worker: None,
                     prompt: "Move the queue".to_string(),
                     computer: None,
+                    when_spare: false,
                 },
                 ProposedJob {
                     title: "Review".to_string(),
@@ -685,6 +686,7 @@ async fn with_propose_the_lead_gets_propose_jobs_instead_of_send_job_and_nothing
                     worker: Some(ProviderId::Claude),
                     prompt: "Check it".to_string(),
                     computer: None,
+                    when_spare: true,
                 },
             ],
         }
@@ -786,6 +788,7 @@ fn proposed_jobs_checks_a_plan_the_person_edited() {
             worker: None,
             prompt: "fix it".to_string(),
             computer: None,
+            when_spare: false,
         }]
     );
     assert!(
