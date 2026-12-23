@@ -44,6 +44,7 @@ In one insertion sort run, Codex deleted the marked line that must stay, and los
 
 - **Judged again:** all 211 submissions, 128 from the study and 83 from the repeat, were verified a second time from scratch, and every verdict was the same.
 - **Outside access:** every logged step was searched for paths outside the run's own folder. Claude and Cursor opened none, apart from the worktree note that Legate itself gives Cursor. Codex has shortened paths in some error messages. Each of those errors says that the file was not found, so none of them gave it anything.
+- **Linked folders:** after both studies we found that a Windows folder link in a submission could have slipped past the judge. That is fixed. None of the 211 saved submissions contains a link. The runner of that time copied a linked folder as ordinary files, so this alone doesn't prove that no agent used one, but no logged step points outside a run's folder.
 
 ## What the results don't show
 

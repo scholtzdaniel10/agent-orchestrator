@@ -49,7 +49,7 @@ Leave the computer some room. Legate stops a job when memory runs low, which mak
 
 ## How a run is judged
 
-An agent gets up to 10 rounds and 30 minutes. After a refused round it gets the verifier's output and works on. The last submission passes only if all of this holds:
+An agent gets up to 10 rounds and 30 minutes. After a refused round it gets the reason it was refused and works on. The last submission passes only if all of this holds:
 
 1. The fixed files and the contract are unchanged.
 2. It uses nothing that the task bans, such as calling the library's own sort.

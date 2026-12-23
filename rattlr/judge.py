@@ -144,6 +144,14 @@ def run_remote(crate, cases):
 def judge(task, submission):
     """Return (reason, detail, record). The reason is None for a pass."""
     template = task / "template"
+    submission = Path(submission)
+    # files() starts inside each folder, so a linked folder would be read as ordinary files.
+    if submission.is_symlink() or submission.is_junction():
+        return "fixed-files", "the crate is a link", {}
+    for folder in ("src", "specs", "lemmas", "proofs"):
+        root = submission / folder
+        if root.is_symlink() or root.is_junction():
+            return "fixed-files", f"{folder}/ is a link", {}
     fixed, given = {}, {}
     for folder in ("src", "specs", "lemmas"):
         fixed |= files(template, folder)
@@ -160,9 +168,10 @@ def judge(task, submission):
     for pattern in BANNED + tests.BANNED:
         if found := re.search(pattern, rest):
             return "banned", f"found {found.group()!r} below the marked line", {}
-    proofs = {name: body for name, body in files(submission, "proofs").items() if name.endswith(".antt")}
-    if None in proofs.values():
+    found_proofs = files(submission, "proofs")
+    if None in found_proofs.values():
         return "fixed-files", "proofs/ has a link", {}
+    proofs = {name: body for name, body in found_proofs.items() if name.endswith(".antt")}
 
     # The template's own fixed files are built, never the submission's copies.
     cases = list(tests.cases())

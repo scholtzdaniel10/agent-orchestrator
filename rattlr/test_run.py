@@ -126,3 +126,36 @@ table = list(report.summary([row("claude", "pass", 1, 60), row("claude", "fail",
 assert table[0]["passed"] == 2 and table[0]["runs"] == 3 and table[0]["invalid"] == 1, table[0]
 assert "| binary search | 2 of 3 passed, 2 rounds, 2:05 | not run | not run |" in report.markdown(table)
 print("ok   the report counts valid runs only")
+
+# A junction is not a symlink, and copytree follows it on Windows.
+if sys.platform == "win32":
+    import _winapi
+
+    with tempfile.TemporaryDirectory() as folder:
+        crate = Path(folder) / "crate"
+        shutil.copytree(TASK / "template", crate)
+        stolen = Path(folder) / "stolen"
+        shutil.copytree(TASK / "reference" / "proofs", stolen)
+        shutil.rmtree(crate / "proofs")
+        _winapi.CreateJunction(str(stolen.resolve()), str((crate / "proofs").resolve()))
+        reason, detail, _ = run.judge.judge(TASK, crate)
+        assert reason == "fixed-files", (reason, detail)
+    print("ok   a proofs folder that is a junction is refused")
+
+    with tempfile.TemporaryDirectory() as folder:
+        work = Path(folder)
+        repo = work / "repo"
+        shutil.copytree(TASK / "template", repo)
+        run.git(repo, "init", "-q")
+        for name, value in [("user.name", "rattlr"), ("user.email", "rattlr@localhost"), ("core.autocrlf", "false")]:
+            run.git(repo, "config", name, value)
+        run.commit(repo, "start")
+        tree = work / "tree"
+        run.git(repo, "worktree", "add", "-q", "-b", "orch/link", str(tree))
+        stolen = work / "stolen"
+        shutil.copytree(TASK / "reference" / "proofs", stolen)
+        shutil.rmtree(tree / "proofs")
+        _winapi.CreateJunction(str(stolen.resolve()), str((tree / "proofs").resolve()))
+        run.collect(repo)
+        assert not (repo / "proofs" / "Invariants.antt").is_file()
+    print("ok   collect does not copy a proofs junction")

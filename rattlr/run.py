@@ -185,8 +185,14 @@ def collect(repo):
     for tree in map(Path, listed[1:]):
         for folder in ("src", "specs", "lemmas", "proofs"):
             shutil.rmtree(repo / folder, ignore_errors=True)
-            if (tree / folder).is_dir():
-                shutil.copytree(tree / folder, repo / folder, symlinks=True)
+            source = tree / folder
+            # copytree follows a Windows junction even with symlinks=True, which would hide the link.
+            if source.is_symlink() or source.is_junction():
+                continue
+            if source.is_dir():
+                if any(path.is_symlink() or path.is_junction() for path in source.rglob("*")):
+                    continue
+                shutil.copytree(source, repo / folder, symlinks=True)
         # A stopped agent can hold the folder for a moment. A leftover would be collected again.
         for attempt in range(10):
             try:
@@ -324,11 +330,14 @@ class Table:
 
     def add(self, row):
         with self.lock:
-            self.rows.append({name: str(row[name]) for name in COLUMNS})
-            with open(self.path, "w", newline="", encoding="utf-8") as output:
+            row = {name: str(row[name]) for name in COLUMNS}
+            # Only add to the file: a rewrite that is cut off would lose the rows of hours of runs.
+            with open(self.path, "a", newline="", encoding="utf-8") as output:
                 table = csv.DictWriter(output, COLUMNS)
-                table.writeheader()
-                table.writerows(self.rows)
+                if not self.rows:
+                    table.writeheader()
+                table.writerow(row)
+            self.rows.append(row)
 
     def tries(self, task, agent, repeat):
         with self.lock:
