@@ -44,6 +44,15 @@ pub fn time_text(seconds: u32) -> String {
     }
 }
 
+/// The words a result cell uses, including "passed" so the count is not colour alone.
+pub fn score_text(passed: usize, valid: usize, rounds: u32, seconds: u32) -> String {
+    format!(
+        "{passed} of {valid} passed, {}, {}",
+        rounds_text(rounds),
+        time_text(seconds)
+    )
+}
+
 /// The middle run by one number. Of an even count, the lower one, as in `report.py`.
 pub fn median(runs: &[&StudyRun], number: fn(&StudyRun) -> u32) -> u32 {
     let mut all: Vec<u32> = runs.iter().map(|run| number(run)).collect();
@@ -55,7 +64,7 @@ pub fn median(runs: &[&StudyRun], number: fn(&StudyRun) -> u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{median, time_text, verdict_text};
+    use super::{median, score_text, time_text, verdict_text};
     use legate_core::studies::StudyRun;
 
     fn run(verdict: &str, reason: &str, rounds: u32, agent_seconds: u32) -> StudyRun {
@@ -91,5 +100,6 @@ mod tests {
         let runs: Vec<&StudyRun> = runs.iter().collect();
         assert_eq!(median(&runs, |run| run.rounds), 4);
         assert_eq!(median(&runs[..2], |run| run.agent_seconds), 30);
+        assert_eq!(score_text(2, 3, 4, 90), "2 of 3 passed, 4 rounds, 2 min");
     }
 }

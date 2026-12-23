@@ -5,7 +5,9 @@ use legate_core::studies::{Study, StudyRun};
 
 use crate::api;
 use crate::components::bot_avatar::{FieldSelect, SelectOption};
-use crate::logic::proofs::{in_order, median, rounds_text, runs_of, time_text, verdict_text};
+use crate::logic::proofs::{
+    in_order, median, rounds_text, runs_of, score_text, time_text, verdict_text,
+};
 
 const REFRESH_MS: u32 = 5_000;
 
@@ -14,23 +16,19 @@ pub fn ProofsPanel(project: String) -> Element {
     let mut studies = use_signal(|| None::<Result<Vec<Study>, String>>);
     let mut picked = use_signal(|| None::<String>);
     let mut open_run = use_signal(|| None::<(String, String)>);
-    let mut seen = use_signal(String::new);
-    if *seen.peek() != project {
-        seen.set(project);
+    // Another project stops this loop, with any answer that it still waits for, and starts a new one.
+    use_resource(use_reactive((&project,), move |_| async move {
         studies.set(None);
         picked.set(None);
         open_run.set(None);
-    }
-    use_future(move || async move {
         loop {
-            let asked = seen.peek().clone();
             let answer = api::proof_studies().await;
-            if asked == *seen.peek() && studies.peek().as_ref() != Some(&answer) {
+            if studies.peek().as_ref() != Some(&answer) {
                 studies.set(Some(answer));
             }
             gloo_timers::future::TimeoutFuture::new(REFRESH_MS).await;
         }
-    });
+    }));
 
     let list = match studies.read().clone() {
         None => return rsx! { p { class: "proofs-pane hint", role: "status", "Loading…" } },
@@ -112,7 +110,7 @@ pub fn ProofsPanel(project: String) -> Element {
             if let Some((task, agent)) = opened {
                 {details(&study, &task, &agent)}
             } else {
-                p { class: "hint", "Runs that passed, with the median rounds and agent time. Choose a result to see its runs." }
+                p { class: "hint", "How many valid runs passed, with the median rounds and agent time. Choose a result to see its runs." }
             }
         }
     }
@@ -144,18 +142,45 @@ fn cell(
         (_, 0) => "fail",
         _ => "mixed",
     };
+    let summary = if !counted.is_empty() {
+        score_text(
+            passed,
+            counted.len(),
+            median(&counted, |run| run.rounds),
+            median(&counted, |run| run.agent_seconds),
+        )
+    } else if live.is_none() {
+        "invalid".into()
+    } else {
+        String::new()
+    };
+    let summary = if let Some(live) = live {
+        if summary.is_empty() {
+            format!("round {} running", live.round)
+        } else {
+            format!("{summary}, round {} running", live.round)
+        }
+    } else {
+        summary
+    };
+    let label = format!("{}, {agent}: {summary}", task.replace('_', " "));
     rsx! {
         td { key: "{agent}",
             if runs.is_empty() && live.is_none() {
                 span { class: "hint", "not run" }
             } else {
-                button { class: "proofs-cell", "data-tone": tone, aria_expanded: is_open,
+                button {
+                    class: "proofs-cell",
+                    r#type: "button",
+                    "data-tone": tone,
+                    aria_expanded: is_open,
+                    aria_label: "{label}",
                     onclick: move |_| {
                         let next = if is_open { None } else { here.clone() };
                         open_run.set(next);
                     },
                     if !counted.is_empty() {
-                        strong { "{passed} of {counted.len()}" }
+                        strong { "{passed} of {counted.len()} passed" }
                         span { "{rounds_text(median(&counted, |run| run.rounds))}" }
                         span { "{time_text(median(&counted, |run| run.agent_seconds))}" }
                     } else if live.is_none() {

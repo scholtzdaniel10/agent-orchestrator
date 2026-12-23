@@ -114,4 +114,24 @@ mod tests {
         assert_eq!(found[0].running[0].agent, "codex");
         assert_eq!(found[0].running[0].round, 2);
     }
+
+    #[test]
+    fn a_half_written_row_does_not_mark_a_finished_run_as_live() {
+        let project = tempfile::tempdir().unwrap();
+        let study = project.path().join("rattlr/results/gate-a");
+        fs::create_dir_all(study.join("sort/claude-1/try-1/round-01")).unwrap();
+        fs::create_dir_all(study.join("sort/codex-1/try-1")).unwrap();
+        fs::write(
+            study.join("results.csv"),
+            "task,agent,repeat,verdict\nsort,claude,1,pass\nsort,codex,1",
+        )
+        .unwrap();
+        let found = find(project.path());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].runs.len(), 1);
+        assert_eq!(found[0].runs[0].agent, "claude");
+        assert_eq!(found[0].running.len(), 1);
+        assert_eq!(found[0].running[0].agent, "codex");
+        assert_eq!(found[0].running[0].round, 1);
+    }
 }

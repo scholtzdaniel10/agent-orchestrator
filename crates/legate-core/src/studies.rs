@@ -110,4 +110,13 @@ mod tests {
         assert!(study_runs("").is_empty());
         assert!(study_runs("name,size\na,1\n").is_empty());
     }
+
+    #[test]
+    fn ignores_a_half_written_last_row() {
+        let csv = "task,agent,repeat,verdict\nsort,claude,1,pass\nsort,codex,1";
+        let runs = study_runs(csv);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].agent, "claude");
+        assert_eq!(runs[0].verdict, "pass");
+    }
 }
