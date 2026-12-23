@@ -11,6 +11,7 @@ use std::io;
 use std::rc::{Rc, Weak};
 use std::time::Instant;
 
+use futures::future::join_all;
 use legate_core::{
     AgentEvent, FileEdit, JobAccess, JobRecord, JobStatus, JobStep, JobStepStatus, JobType,
     MemoryStatus, PlanProblem, ProviderId, RunOptions, StepPhase, StepTool, UsageWindow,
@@ -345,35 +346,24 @@ impl Orchestrator {
 
     pub async fn recheck(&self) {
         let _checking = self.checking.lock().await;
+        // Each check starts a CLI, which can take seconds, and the app's window waits for all of them.
+        let checks = self
+            .runners
+            .iter()
+            .map(|runner| self.check(runner.as_ref()));
         let mut available = Vec::new();
         let mut problems = HashMap::new();
         let mut versions = HashMap::new();
-        for runner in &self.runners {
-            let id = runner.id();
-            if self.is_off(id) {
-                problems.insert(id, PlanProblem::Off);
-                continue;
+        for (id, version, problem) in join_all(checks).await {
+            if let Some(version) = version {
+                versions.insert(id, version);
             }
-            let installed = runner.is_installed().await;
-            if self.is_off(id) {
-                problems.insert(id, PlanProblem::Off);
-                continue;
+            match problem {
+                Some(problem) => {
+                    problems.insert(id, problem);
+                }
+                None => available.push(id),
             }
-            let version = runner.version().await;
-            versions.insert(id, version);
-            if self.is_off(id) {
-                problems.insert(id, PlanProblem::Off);
-                continue;
-            }
-            if !installed {
-                problems.insert(id, PlanProblem::NotInstalled);
-                continue;
-            }
-            if !runner.is_signed_in().await {
-                problems.insert(id, PlanProblem::SignedOut);
-                continue;
-            }
-            available.push(id);
         }
         let mut inner = self.inner.borrow_mut();
         inner.candidates = available;
@@ -385,6 +375,32 @@ impl Orchestrator {
             self.reroute_queued(plan);
         }
         self.resolve_idle();
+    }
+
+    /// The plan's version, if it was asked, and why the plan cannot be used, if it can't.
+    async fn check(
+        &self,
+        runner: &dyn Runner,
+    ) -> (ProviderId, Option<Option<String>>, Option<PlanProblem>) {
+        let id = runner.id();
+        if self.is_off(id) {
+            return (id, None, Some(PlanProblem::Off));
+        }
+        let installed = runner.is_installed().await;
+        if self.is_off(id) {
+            return (id, None, Some(PlanProblem::Off));
+        }
+        let version = Some(runner.version().await);
+        let problem = if self.is_off(id) {
+            Some(PlanProblem::Off)
+        } else if !installed {
+            Some(PlanProblem::NotInstalled)
+        } else if !runner.is_signed_in().await {
+            Some(PlanProblem::SignedOut)
+        } else {
+            None
+        };
+        (id, version, problem)
     }
 
     pub fn wake(&self, plan: ProviderId) {

@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::ports::CommandRun;
 
-const CHECK_MS: u64 = 15_000;
+/// A CLI can need many seconds to start on a busy computer, and one that is too slow shows as missing.
+const CHECK_MS: u64 = 30_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

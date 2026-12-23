@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Job router and orchestrator. Decisions match the TypeScript router; picks read an in-memory plan cache."
 
 [dependencies]
+futures = "0.3"
 legate-core = { path = "../legate-core" }
 legate-store = { path = "../legate-store" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

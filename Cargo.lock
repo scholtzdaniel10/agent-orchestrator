@@ -3977,6 +3977,7 @@ version = "0.2.0-rc.5"
 dependencies = [
  "async-trait",
  "chrono",
+ "futures",
  "legate-core",
  "legate-providers",
  "legate-router",
@@ -4029,6 +4030,7 @@ version = "0.2.0-rc.5"
 dependencies = [
  "chrono",
  "criterion",
+ "futures",
  "legate-core",
  "legate-store",
  "serde_json",
