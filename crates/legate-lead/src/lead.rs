@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::time::Instant;
 
+use futures::future::join_all;
 use legate_core::{
     ApprovalStatus, Coupling, JobAccess, JobRecord, JobStatus, LeadApproval, LeadChat, LeadMessage,
     LeadMessageKind, LeadMode, LeadProposal, LeadRole, LeadStatus, ProposalStatus, ProposedJob,
@@ -291,17 +292,15 @@ impl Lead {
 
     pub async fn recheck(&self) -> Result<(), LeadError> {
         let _checking = self.availability.checking.lock().await;
-        let mut available = Vec::new();
-        for adapter in &self.adapters {
+        let checks = self.adapters.iter().map(|adapter| async move {
             let id = adapter.id();
-            if !self.is_off(id)
+            let usable = !self.is_off(id)
                 && adapter.is_installed().await
                 && !self.is_off(id)
-                && adapter.is_signed_in().await
-            {
-                available.push(id);
-            }
-        }
+                && adapter.is_signed_in().await;
+            usable.then_some(id)
+        });
+        let available = join_all(checks).await.into_iter().flatten().collect();
         *self.availability.available.borrow_mut() = available;
         Ok(())
     }

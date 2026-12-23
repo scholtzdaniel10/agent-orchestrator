@@ -1,0 +1,10 @@
+#[total]
+pub fn parse(text: &[u8]) -> Option<Vec<(Vec<u8>, Vec<u8>)>>
+    ensures reads_back {
+        (pairs : List (List ℕ × List ℕ)) → specs.Valid pairs → text.now ≡ specs.format pairs
+        → result ≡ Some pairs
+    }
+{
+    // --- Everything above this line is fixed. Write the body here, and any helpers below it. ---
+    None
+}

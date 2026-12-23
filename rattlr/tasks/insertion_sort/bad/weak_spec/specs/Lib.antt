@@ -1,0 +1,13 @@
+-- Fixed. What the contract of `insertion_sort` means.
+from RattleGenerated.Prelude use List, Some, ℕ, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+from std.List use Perm
+
+-- No later element is smaller than an earlier one.
+abbrev pub Sorted : List ℕ → Type 0
+Sorted items =
+    (i j a b : ℕ) → i ≤ j → get_elem? items i ≡ Some a → get_elem? items j ≡ Some b → a ≤ a
+
+-- The same elements, each as many times, in any order.
+abbrev pub Rearranged : List ℕ → List ℕ → Type 0
+Rearranged after before = Perm after before

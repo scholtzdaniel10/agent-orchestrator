@@ -1,0 +1,32 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.solution.crate.given use solution-parse-given
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, true, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+
+-- The parser as a function on lists: what the loop still returns from each state.
+abbrev pub run :
+    List ℕ
+    → (in_value : Bool)
+    → (key value : List ℕ)
+    → List (List ℕ × List ℕ)
+    → Option (List (List ℕ × List ℕ))
+run [] true _ _ _ = None
+run [] false [] _ pairs = Some pairs
+run [] false (_ ∷ _) _ _ = None
+run (x ∷ rest) true key value pairs =
+    cond (eqb x 10) (run rest false [] [] (pairs ++ [ (key, value) ]))
+      (run rest true key (value ++ [ x ]) pairs)
+run (x ∷ rest) false [] value pairs =
+    cond (eqb x 61) None (cond (eqb x 10) None (run rest false [ x ] value pairs))
+run (x ∷ rest) false (k ∷ key) value pairs =
+    cond (eqb x 61) (run rest true (k ∷ key) value pairs)
+      (cond (eqb x 10) None (run rest false (k ∷ key ++ [ x ]) value pairs))
+
+abbrev pub solution-parse {𝓁} : solution-parse-given {𝓁, _}
+solution-parse = record {
+  loop-byte = λ now.
+      run now.byte-iterator now.in_value now.key now.value now.pairs
+      ≡ run now.text.now false [] [] [];
+}

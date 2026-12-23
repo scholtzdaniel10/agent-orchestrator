@@ -1,0 +1,70 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.solution.crate.invariants use run
+from Rattle.solution.crate.needs use
+    solution-parse-returns-then-is_empty-clause-reads_back-goal,
+    solution-parse-returns-then-byte-eq10-clause-reads_back-goal,
+    solution-parse-returns-then-not-is_empty-clause-reads_back-goal,
+    solution-parse-returns-clause-reads_back-goal,
+    solution-parse-returns-clause-only_valid-goal
+from Rattle.solution.crate.proofs.Machine use
+    finished, no_equals, no_key, text_only_valid, text_reads_back, unfinished
+from Rattle.solution.specs use Valid, format
+from RattleGenerated.Prelude use List, None, Some, [], false, inl, inr, ℕ, ◌∷◌, ◌≡◌
+from std.Path use sym, ◌∙◌
+
+pub mod Machine
+
+pub ruleset default_tactic = auto
+
+-- The code returns `None` where `run` is `None`, so no formatted pairs can have led there.
+gave_up : (text : List ℕ) (pairs : List (List ℕ × List ℕ)) {A : Type 0}
+    → run text false [] [] [] ≡ None → Valid pairs → text ≡ format pairs → A
+gave_up text pairs ends valid same = absurd (grind_qf (ends, text_reads_back text pairs valid same))
+
+pub solution-parse-returns-then-is_empty-clause-reads_back {𝓁} : solution-parse-returns-then-is_empty-clause-reads_back-goal {𝓁}
+solution-parse-returns-then-is_empty-clause-reads_back known pairs valid same =
+    let at : known.loop-byte.byte-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      grind_qf (known.next.ensures.value, known.in-Some.is) in
+    let ends : run known.args.text.now false [] [] [] ≡ None =
+      grind_qf (at, known.loop-byte.invariant, known.if-in_value.is, no_key known.in-Some.field-0.now known.borrow-next.new known.loop-byte.key
+          known.loop-byte.value known.loop-byte.pairs known.if-byte-eq61.is (grind_qf (known.is_empty.ensures.value, known.if-is_empty.is))) in
+    gave_up known.args.text.now pairs ends valid same
+
+pub solution-parse-returns-then-byte-eq10-clause-reads_back {𝓁} : solution-parse-returns-then-byte-eq10-clause-reads_back-goal {𝓁}
+solution-parse-returns-then-byte-eq10-clause-reads_back known pairs valid same =
+    let at : known.loop-byte.byte-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      grind_qf (known.next.ensures.value, known.in-Some.is) in
+    let ends : run known.args.text.now false [] [] [] ≡ None =
+      grind_qf (at, known.loop-byte.invariant, known.if-in_value.is, no_equals known.in-Some.field-0.now known.borrow-next.new known.loop-byte.key
+          known.loop-byte.value known.loop-byte.pairs known.if-byte-eq10-else-byte-eq61.is) in
+    gave_up known.args.text.now pairs ends valid same
+
+pub solution-parse-returns-then-not-is_empty-clause-reads_back {𝓁} : solution-parse-returns-then-not-is_empty-clause-reads_back-goal {𝓁}
+solution-parse-returns-then-not-is_empty-clause-reads_back known pairs valid same =
+    let at : known.loop-byte.byte-iterator ≡ [] = grind_qf (known.next.ensures.value, known.in-None.is) in
+    let ends : run known.args.text.now false [] [] [] ≡ None = elim known.after-if-in_value-2.branch [
+      | inl way ↦ grind_qf (at, known.loop-byte.invariant, way.if-in_value-2.is)
+      | inr way ↦ grind_qf (at, known.loop-byte.invariant, way.if-in_value-2.is,
+          unfinished known.loop-byte.key known.loop-byte.value known.loop-byte.pairs
+            (grind_qf (way.is_empty-else-in_value.ensures.value, way.if-not-is_empty.is)))
+    ] in
+    gave_up known.args.text.now pairs ends valid same
+
+pub solution-parse-returns-clause-reads_back {𝓁} : solution-parse-returns-clause-reads_back-goal {𝓁}
+solution-parse-returns-clause-reads_back known pairs valid same =
+    let at : known.loop-byte.byte-iterator ≡ [] = grind_qf (known.next.ensures.value, known.in-None.is) in
+    let ends : run known.args.text.now false [] [] [] ≡ Some known.loop-byte.pairs =
+      grind_qf (at, known.loop-byte.invariant, known.if-in_value-2.is, finished known.loop-byte.key known.loop-byte.value known.loop-byte.pairs
+          (grind_qf (known.is_empty-else-in_value.ensures.value, known.if-not-is_empty.is))) in
+    sym ends ∙ text_reads_back known.args.text.now pairs valid same
+
+pub solution-parse-returns-clause-only_valid {𝓁} : solution-parse-returns-clause-only_valid-goal {𝓁}
+solution-parse-returns-clause-only_valid known pairs result =
+    let at : known.loop-byte.byte-iterator ≡ [] = grind_qf (known.next.ensures.value, known.in-None.is) in
+    let ends : run known.args.text.now false [] [] [] ≡ Some known.loop-byte.pairs =
+      grind_qf (at, known.loop-byte.invariant, known.if-in_value-2.is, finished known.loop-byte.key known.loop-byte.value known.loop-byte.pairs
+          (grind_qf (known.is_empty-else-in_value.ensures.value, known.if-not-is_empty.is))) in
+    text_only_valid known.args.text.now pairs (ends ∙ result)

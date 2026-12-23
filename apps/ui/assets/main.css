@@ -5045,6 +5045,101 @@ button.job-step {
   color: var(--bad);
 }
 
+.proofs-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-12);
+}
+
+p.proofs-pane {
+  display: block;
+}
+
+.proofs-heading {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.proofs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.proofs-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.proofs-table th,
+.proofs-table td {
+  padding: var(--space-8) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  text-align: left;
+  vertical-align: top;
+}
+
+.proofs-table th {
+  font-weight: 600;
+}
+
+.proofs-cell {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-4) var(--space-8);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.proofs-cell:hover,
+.proofs-cell[aria-expanded='true'] {
+  border-color: var(--border);
+  background: var(--raised);
+}
+
+.proofs-cell strong,
+.proofs-live {
+  color: var(--text);
+}
+
+.proofs-cell[data-tone='pass'] strong {
+  color: var(--standard);
+}
+
+.proofs-details ul {
+  display: grid;
+  gap: var(--space-12);
+  margin: var(--space-8) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.proofs-details li {
+  display: grid;
+  gap: 2px;
+}
+
+.proofs-details pre {
+  margin: var(--space-4) 0 0;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .routines-pane {
   display: flex;
   flex: 1;

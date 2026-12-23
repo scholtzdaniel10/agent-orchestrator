@@ -22,6 +22,7 @@ mod plugins;
 mod proof;
 mod screens;
 mod session;
+mod studies;
 mod toolkits;
 mod usage;
 mod watchdog;

@@ -275,6 +275,16 @@ impl World {
         ready(Ok(jobs))
     }
 
+    /// Reads the open project's folder off this thread, since a study can hold many files.
+    pub fn proof_studies(&self) -> Task<Vec<legate_core::studies::Study>> {
+        let project = std::path::PathBuf::from(self.project.borrow().clone());
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || crate::studies::find(&project))
+                .await
+                .map_err(|err| AppError::message(err.to_string()))
+        })
+    }
+
     pub fn search_history(
         &self,
         query: String,

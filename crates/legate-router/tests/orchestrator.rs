@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
 use std::io;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -22,7 +23,7 @@ use legate_router::{
     tested_version, unknown_format_message,
 };
 use legate_store::{RunOutcome, Store};
-use tokio::sync::Notify;
+use tokio::sync::{Barrier, Notify};
 
 const CWD: &str = "C:\\work";
 
@@ -251,6 +252,8 @@ impl ActiveRun for FakeRun {
 struct FakeAdapter {
     id: ProviderId,
     plan_checks: Cell<usize>,
+    /// Holds each installed check until every plan's check has started.
+    together: RefCell<Option<Arc<Barrier>>>,
     received: RefCell<Vec<RunJob>>,
     cwds: RefCell<Vec<String>>,
     options: RefCell<Vec<RunOptions>>,
@@ -265,6 +268,7 @@ impl FakeAdapter {
         Rc::new(Self {
             id,
             plan_checks: Cell::new(0),
+            together: RefCell::new(None),
             received: RefCell::new(Vec::new()),
             cwds: RefCell::new(Vec::new()),
             options: RefCell::new(Vec::new()),
@@ -292,7 +296,13 @@ impl Runner for FakeAdapter {
     fn is_installed(&self) -> BoxFuture<'_, bool> {
         self.plan_checks.set(self.plan_checks.get() + 1);
         let value = self.installed.get();
-        Box::pin(async move { value })
+        let together = self.together.borrow().clone();
+        Box::pin(async move {
+            if let Some(together) = together {
+                together.wait().await;
+            }
+            value
+        })
     }
 
     fn is_signed_in(&self) -> BoxFuture<'_, bool> {
@@ -734,6 +744,30 @@ fn queued_jobs_of_a_resting_provider_are_re_picked() {
             assert!(orch.list()[1].failed_over.is_empty());
         })
         .await;
+    });
+}
+
+#[test]
+fn plans_are_checked_side_by_side() {
+    drive(async {
+        let adapters = vec![
+            FakeAdapter::new(ProviderId::Claude, vec![ok("done")]),
+            FakeAdapter::new(ProviderId::Cursor, vec![]),
+        ];
+        let together = Arc::new(Barrier::new(adapters.len()));
+        for adapter in &adapters {
+            adapter.together.replace(Some(Arc::clone(&together)));
+        }
+        let started = with_orch(adapters, Opts::default(), |orch, _| async move {
+            assert_eq!(
+                go(&orch, JobType::Planning, "one").provider,
+                Some(ProviderId::Claude)
+            );
+            orch.idle().await;
+        });
+        tokio::time::timeout(Duration::from_secs(5), started)
+            .await
+            .expect("one plan's check waited for another's");
     });
 }
 

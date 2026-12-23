@@ -17,6 +17,7 @@ pub mod review;
 pub mod rules;
 pub mod search;
 pub mod settings;
+pub mod studies;
 pub mod types;
 
 mod util;

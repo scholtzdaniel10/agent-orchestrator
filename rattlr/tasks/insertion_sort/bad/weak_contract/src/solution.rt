@@ -1,0 +1,6 @@
+#[total]
+pub fn insertion_sort(items: &mut [u32])
+    ensures rearranged { specs.Rearranged items.new items.old }
+{
+    // --- Everything above this line is fixed. Write the body here, and any helpers below it. ---
+}

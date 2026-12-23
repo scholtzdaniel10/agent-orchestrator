@@ -124,6 +124,10 @@ pub async fn list_jobs() -> Result<Vec<JobRecord>, String> {
     call("list_jobs", &json!({})).await
 }
 
+pub async fn proof_studies() -> Result<Vec<legate_core::studies::Study>, String> {
+    call("proof_studies", &json!({})).await
+}
+
 pub async fn search_history(
     query: &str,
     limit: Option<usize>,

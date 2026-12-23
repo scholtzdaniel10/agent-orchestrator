@@ -1,0 +1,4 @@
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+
+pub ruleset default_tactic = (auto, at_bound)

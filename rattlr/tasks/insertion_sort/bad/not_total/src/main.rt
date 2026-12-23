@@ -1,0 +1,36 @@
+//! Fixed. Reads numbers separated by spaces and prints them in ascending order, separated by spaces.
+
+#![targets("x86_64-linux")]
+
+mod solution;
+
+use std::io::{self, Read, Write};
+
+#[partial]
+fn numbers(line: &str) -> Vec<u32> {
+    let mut found = Vec::new();
+    for word in line.split(' ') {
+        if let Ok(number) = word.parse::<u32>() {
+            found.push(number);
+        }
+    }
+    found
+}
+
+#[partial]
+#[unconfined]
+fn main() {
+    let mut text = String::new();
+    if io::stdin().read_to_string(&mut text).is_err() {
+        return;
+    }
+    let mut items = numbers(text.lines().next().unwrap_or(""));
+    solution::insertion_sort(&mut items);
+    let mut output = String::new();
+    for item in &items {
+        output.push_str(&item.to_string());
+        output.push(' ');
+    }
+    output.push('\n');
+    let _ = io::stdout().write_all(output.as_bytes());
+}

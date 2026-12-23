@@ -91,6 +91,13 @@ pub async fn list_jobs(shell: State<'_, Shell>) -> Result<Vec<legate_core::JobRe
 }
 
 #[tauri::command]
+pub async fn proof_studies(
+    shell: State<'_, Shell>,
+) -> Result<Vec<legate_core::studies::Study>, String> {
+    shell.backend()?.proof_studies().await.map_err(err_string)
+}
+
+#[tauri::command]
 pub async fn search_history(
     shell: State<'_, Shell>,
     query: String,

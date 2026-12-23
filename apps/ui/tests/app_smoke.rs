@@ -33,6 +33,7 @@ fn answers() -> Map<String, Value> {
     let empty_lists = [
         "list_jobs",
         "search_history",
+        "proof_studies",
         "list_plans",
         "list_projects",
         "list_changes",

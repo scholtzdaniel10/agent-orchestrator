@@ -55,6 +55,7 @@ fn main() -> anyhow::Result<()> {
         .invoke_handler(tauri::generate_handler![
             commands::submit_job,
             commands::list_jobs,
+            commands::proof_studies,
             commands::search_history,
             commands::get_job,
             commands::cancel_job,

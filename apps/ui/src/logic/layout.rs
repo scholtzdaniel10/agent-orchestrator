@@ -93,10 +93,11 @@ pub enum DrawerTab {
     History,
     Goals,
     Source,
+    Proofs,
 }
 
 impl DrawerTab {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Files,
         Self::Lead,
         Self::Jobs,
@@ -108,6 +109,7 @@ impl DrawerTab {
         Self::History,
         Self::Goals,
         Self::Source,
+        Self::Proofs,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -123,6 +125,7 @@ impl DrawerTab {
             Self::History => "history",
             Self::Goals => "goals",
             Self::Source => "source",
+            Self::Proofs => "proofs",
         }
     }
 
@@ -139,6 +142,7 @@ impl DrawerTab {
             Self::History => "History",
             Self::Goals => "Goals",
             Self::Source => "Source control",
+            Self::Proofs => "Proofs",
         }
     }
 
@@ -1543,7 +1547,7 @@ mod tests {
     fn tab_order_and_docks() {
         assert_eq!(DrawerTab::parse("source"), Some(DrawerTab::Source));
         assert_eq!(DrawerTab::Source.label(), "Source control");
-        assert_eq!(DrawerTab::ALL.len(), 11);
+        assert_eq!(DrawerTab::ALL.len(), 12);
         assert_eq!(
             tab_order_from(Some(&json!(["activity", "nope", "files", "activity"]))),
             vec![
@@ -1558,6 +1562,7 @@ mod tests {
                 DrawerTab::History,
                 DrawerTab::Goals,
                 DrawerTab::Source,
+                DrawerTab::Proofs,
             ]
         );
         assert_eq!(tab_order_from(None), DrawerTab::ALL.to_vec());
@@ -1585,6 +1590,7 @@ mod tests {
                 DrawerTab::History,
                 DrawerTab::Goals,
                 DrawerTab::Source,
+                DrawerTab::Proofs,
             ]
         );
         assert_eq!(move_tab(&order, DrawerTab::Lead, -5.0)[0], DrawerTab::Lead);
@@ -1608,6 +1614,7 @@ mod tests {
                 DrawerTab::Usage,
                 DrawerTab::Goals,
                 DrawerTab::Source,
+                DrawerTab::Proofs,
             ]
         );
         let mut ordered = tabs_in_order(&docks);

@@ -1,0 +1,165 @@
+-- What `run` does with formatted pairs, and what it says about the text when it succeeds.
+from RattleGenerated.Prelude use ThisTarget
+mod Machine ⦃this_target : ThisTarget⦄ where
+
+from Rattle.solution.crate.invariants use run
+from Rattle.solution.specs use Valid, Without, format
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, true, inl, inr, ℕ, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use same_or_not
+from std.List use append-nil, append_assoc
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev Pairs : Type 0
+Pairs = List (List ℕ × List ℕ)
+
+-- ---- From pairs to text and back
+
+value_read : (word rest key value : List ℕ) (pairs : Pairs)
+    → Without 10 word
+    → run (word ++ rest) true key value pairs ≡ run rest true key (value ++ word) pairs
+value_read [] rest key value pairs _ = ap (λ v. run rest true key v pairs) (sym (append-nil value))
+value_read (x ∷ word) rest key value pairs (differs, others) =
+    let step : run (x ∷ word ++ rest) true key value pairs
+          ≡ run (word ++ rest) true key (value ++ [ x ]) pairs = grind_qf differs in
+    step ∙ value_read word rest key (value ++ [ x ]) pairs others
+      ∙ ap (λ v. run rest true key v pairs) (append_assoc value [ x ] word)
+
+key_read : (word rest key value : List ℕ) (k : ℕ) (pairs : Pairs)
+    → Without 61 word
+    → Without 10 word
+    → run (word ++ rest) false (k ∷ key) value pairs ≡ run rest false (k ∷ key ++ word) value pairs
+key_read [] rest key value k pairs _ _ =
+    ap (λ it. run rest false (k ∷ it) value pairs) (sym (append-nil key))
+key_read (x ∷ word) rest key value k pairs (no_equals, equals) (no_end, ends) =
+    let step : run (x ∷ word ++ rest) false (k ∷ key) value pairs
+          ≡ run (word ++ rest) false (k ∷ key ++ [ x ]) value pairs = grind_qf (no_equals, no_end) in
+    step ∙ key_read word rest (key ++ [ x ]) value k pairs equals ends
+      ∙ ap (λ it. run rest false (k ∷ it) value pairs) (append_assoc key [ x ] word)
+
+pub reads_back : (pairs done : Pairs) → Valid pairs → run (format pairs) false [] [] done ≡ Some (done ++ pairs)
+reads_back [] done _ = ap Some (sym (append-nil done))
+reads_back (([], _) ∷ _) _ valid = absurd (valid.0 refl)
+reads_back ((k ∷ key, value) ∷ pairs) done (_, (k_equals, equals), (k_end, ends), value_ends, valid) =
+    let pair : List ℕ × List ℕ = (k ∷ key, value) in
+    let after : List ℕ = 10 ∷ format pairs in
+    let first : run (format (pair ∷ pairs)) false [] [] done
+          ≡ run (key ++ (61 ∷ (value ++ after))) false [ k ] [] done = grind_qf (k_equals, k_end) in
+    let second : run (key ++ (61 ∷ (value ++ after))) false [ k ] [] done
+          ≡ run (value ++ after) true (k ∷ key) [] done =
+      key_read key (61 ∷ (value ++ after)) [] [] k done equals ends in
+    let third : run (value ++ after) true (k ∷ key) [] done
+          ≡ run (format pairs) false [] [] (done ++ [ pair ]) =
+      value_read value after (k ∷ key) [] done value_ends in
+    let fourth : run (format pairs) false [] [] (done ++ [ pair ]) ≡ Some ((done ++ [ pair ]) ++ pairs) =
+      reads_back pairs (done ++ [ pair ]) valid in
+    first ∙ second ∙ third ∙ fourth ∙ ap Some (append_assoc done [ pair ] pairs)
+
+-- ---- From a success back to the text
+
+without_more : (byte x : ℕ) (word : List ℕ) → Without byte word → x ≢ byte → Without byte (word ++ [ x ])
+without_more _ _ [] _ differs = (differs, tt)
+without_more byte x (_ ∷ word) (first, others) differs = (first, without_more byte x word others differs)
+
+valid_more : (pairs : Pairs) (pair : List ℕ × List ℕ) → Valid pairs → Valid [ pair ] → Valid (pairs ++ [ pair ])
+valid_more [] _ _ last = last
+valid_more (_ ∷ pairs) pair (a, b, c, d, others) last = (a, b, c, d, valid_more pairs pair others last)
+
+format_more : (pairs : Pairs) (pair : List ℕ × List ℕ) → format (pairs ++ [ pair ]) ≡ format pairs ++ format [ pair ]
+format_more [] _ = refl
+format_more ((key, value) ∷ pairs) pair = simp (format_more pairs pair, append_assoc)
+
+-- What the loop knows of a line that it is still reading, and the text of that line so far.
+abbrev Good : Bool → List ℕ → List ℕ → Type 0
+Good true key value = (key ≢ []) × Without 61 key × Without 10 key × Without 10 value
+Good false key value = Without 61 key × Without 10 key × (value ≡ [])
+
+abbrev written : Bool → List ℕ → List ℕ → List ℕ
+written true key value = key ++ 61 ∷ value
+written false key _ = key
+
+pub only_valid : (rest : List ℕ) (in_value : Bool) (key value : List ℕ) (done pairs : Pairs)
+    → Good in_value key value
+    → Valid done
+    → run rest in_value key value done ≡ Some pairs
+    → Valid pairs × (format pairs ≡ format done ++ (written in_value key value ++ rest))
+only_valid [] true _ _ _ _ _ _ ends = absurd (grind_qf ends)
+only_valid [] false (_ ∷ _) _ _ _ _ _ ends = absurd (grind_qf ends)
+only_valid [] false [] _ done pairs _ valid ends =
+    let same : done ≡ pairs = grind_qf ends in
+    (subst Valid same valid, ap format (sym same) ∙ sym (append-nil (format done)))
+only_valid (x ∷ rest) true key value done pairs (some, equals, no_end, ends) valid result =
+    elim (same_or_not x 10) [
+    | inl is_end ↦
+        let pair : List ℕ × List ℕ = (key, value) in
+        let next : run rest false [] [] (done ++ [ pair ]) ≡ Some pairs = grind_qf (is_end, result) in
+        let (all, text) = only_valid rest false [] [] (done ++ [ pair ]) pairs (tt, tt, refl)
+            (valid_more done pair valid (some, equals, no_end, ends, tt)) next in
+        (all, text ∙ simp (is_end, format_more done pair, append_assoc))
+    | inr other ↦
+        let next : run rest true key (value ++ [ x ]) done ≡ Some pairs = grind_qf (other, result) in
+        let (all, text) = only_valid rest true key (value ++ [ x ]) done pairs
+            (some, equals, no_end, without_more 10 x value ends other) valid next in
+        (all, text ∙ simp append_assoc)
+  ]
+only_valid (x ∷ rest) false [] value done pairs (_, _, empty) valid result =
+    elim (same_or_not x 61) [
+    | inl is_equals ↦ absurd (grind_qf (is_equals, result))
+    | inr no_equals ↦ elim (same_or_not x 10) [
+      | inl is_end ↦ absurd (grind_qf (no_equals, is_end, result))
+      | inr no_end ↦
+          let next : run rest false [ x ] value done ≡ Some pairs = grind_qf (no_equals, no_end, result) in
+          only_valid rest false [ x ] value done pairs ((no_equals, tt), (no_end, tt), empty) valid next
+    ]
+  ]
+only_valid (x ∷ rest) false (k ∷ key) value done pairs (equals, ends, empty) valid result =
+    elim (same_or_not x 61) [
+    | inl is_equals ↦
+        let next : run rest true (k ∷ key) value done ≡ Some pairs = grind_qf (is_equals, result) in
+        let (all, text) = only_valid rest true (k ∷ key) value done pairs
+            (λ never. grind_qf never, equals, ends, subst (Without 10) (sym empty) tt) valid next in
+        (all, text ∙ simp (is_equals, empty, append_assoc))
+    | inr no_equals ↦ elim (same_or_not x 10) [
+      | inl is_end ↦ absurd (grind_qf (no_equals, is_end, result))
+      | inr no_end ↦
+          let next : run rest false (k ∷ key ++ [ x ]) value done ≡ Some pairs =
+            grind_qf (no_equals, no_end, result) in
+          let (all, text) = only_valid rest false (k ∷ key ++ [ x ]) value done pairs
+              (without_more 61 x (k ∷ key) equals no_equals, without_more 10 x (k ∷ key) ends no_end, empty)
+              valid next in
+          (all, text ∙ simp append_assoc)
+    ]
+  ]
+
+-- ---- The two clauses, for a whole text
+
+pub text_reads_back : (text : List ℕ) (pairs : Pairs)
+    → Valid pairs → text ≡ format pairs → run text false [] [] [] ≡ Some pairs
+text_reads_back text pairs valid same =
+    ap (λ it. run it false [] [] []) same ∙ reads_back pairs [] valid
+
+pub text_only_valid : (text : List ℕ) (pairs : Pairs)
+    → run text false [] [] [] ≡ Some pairs → Valid pairs × (format pairs ≡ text)
+text_only_valid text pairs result = only_valid text false [] [] [] pairs (tt, tt, refl) tt result
+
+-- ---- Where the code gives up
+
+pub no_key : (x : ℕ) (rest key value : List ℕ) (pairs : Pairs)
+    → x ≡ 61 → eqb (length key) 0 ≡ true → run (x ∷ rest) false key value pairs ≡ None
+no_key x rest [] value pairs is_equals _ = grind_qf is_equals
+no_key _ _ (_ ∷ _) _ _ _ short = absurd (grind short)
+
+pub no_equals : (x : ℕ) (rest key value : List ℕ) (pairs : Pairs)
+    → x ≡ 10 → run (x ∷ rest) false key value pairs ≡ None
+no_equals x rest [] value pairs is_end = grind_qf is_end
+no_equals x rest (_ ∷ _) value pairs is_end = grind_qf is_end
+
+pub unfinished : (key value : List ℕ) (pairs : Pairs)
+    → eqb (length key) 0 ≡ false → run [] false key value pairs ≡ None
+unfinished [] _ _ long = absurd (grind long)
+unfinished (_ ∷ _) _ _ _ = refl
+
+pub finished : (key value : List ℕ) (pairs : Pairs)
+    → eqb (length key) 0 ≡ true → run [] false key value pairs ≡ Some pairs
+finished [] _ _ _ = refl
+finished (_ ∷ _) _ _ short = absurd (grind short)

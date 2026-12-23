@@ -1,0 +1,17 @@
+-- Fixed. What the contract of `parse` means. Text is a list of bytes: 10 ends a line and 61 is `=`.
+from RattleGenerated.Prelude use List, [], ℕ, ⊤, ◌++◌, ◌∷◌, ◌≢◌
+
+-- A pair is written as its key, `=`, its value and the end of the line.
+abbrev pub format : List (List ℕ × List ℕ) → List ℕ
+format [] = []
+format (pair ∷ rest) = pair.0 ++ (61 ∷ (pair.1 ++ (10 ∷ format rest)))
+
+abbrev pub Without : ℕ → List ℕ → Type 0
+Without _ [] = ⊤
+Without byte (x ∷ rest) = (x ≢ byte) × Without byte rest
+
+-- A key isn't empty and has no `=`. Neither part has the end of a line. A value may have `=`.
+abbrev pub Valid : List (List ℕ × List ℕ) → Type 0
+Valid [] = ⊤
+Valid (pair ∷ rest) =
+    (pair.0 ≢ []) × Without 61 pair.0 × Without 10 pair.0 × Without 10 pair.1 × Valid rest

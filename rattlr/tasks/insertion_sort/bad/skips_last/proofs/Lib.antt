@@ -1,0 +1,79 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_bound, at_set, swap_permutes
+from Rattle.solution.crate.invariants use Ordered, OrderedBut
+from Rattle.solution.crate.needs use
+    solution-insertion_sort-loop-i-init-goal, solution-insertion_sort-loop-j-preserved-goal,
+    solution-insertion_sort-returns-clause-ascending-goal
+from RattleGenerated.Prelude use List, Some, length, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, inl, inr
+from native.List use get_elem?, set
+from std.List use Perm
+use std.List.Perm
+from std.Path use subst, sym
+
+pub ruleset default_tactic = (auto, at_bound)
+
+-- What a swap leaves at each index.
+found : (items : List ℕ) (i j x y p a : ℕ)
+    → get_elem? (set (set items i y) j x) p ≡ Some a
+    → ((p ≡ j) × (a ≡ x)) ⊎ ((p ≡ i) × (a ≡ y)) ⊎ ((p ≢ j) × (get_elem? items p ≡ Some a))
+found items i j x y p a at_p = elim (at_set (set items i y) j p x at_p) [
+  | inl here ↦ inl here
+  | inr other ↦ elim (at_set items i p y other.1) [
+    | inl there ↦ inr (inl there)
+    | inr old ↦ inr (inr (other.0, old.1))
+  ]
+]
+
+-- Swapping the hole with its larger left neighbour moves the hole one to the left.
+swapped : (items : List ℕ) (n i j x y : ℕ)
+    → j ≡ i + 1
+    → j < n
+    → get_elem? items i ≡ Some x
+    → get_elem? items j ≡ Some y
+    → y < x
+    → OrderedBut items n j
+    → OrderedBut (set (set items i y) j x) n i
+swapped items n i j x y next inside at_i at_j less ordered p q a b le lt not_hole at_p at_q =
+    elim (found items i j x y q b at_q) [
+    | inl last ↦ elim (found items i j x y p a at_p) [
+      | inl same ↦ omega (last.1, same.1)
+      | inr (inl left) ↦ omega (last.1, left.1)
+      | inr (inr old) ↦ omega (last.1, ordered p i a x omega omega omega old.1 at_i)
+    ]
+    | inr (inl hole) ↦ absurd (not_hole hole.0)
+    | inr (inr stays) ↦ elim (found items i j x y p a at_p) [
+      | inl same ↦ omega (same.1, ordered i q x b omega lt stays.0 at_i stays.1)
+      | inr (inl left) ↦ omega (left.1, ordered j q y b omega lt stays.0 at_j stays.1)
+      | inr (inr old) ↦ ordered p q a b le lt stays.0 old.1 stays.1
+    ]
+  ]
+
+one_is_ordered : (items : List ℕ) → Ordered items 1
+one_is_ordered items p q a b le lt at_p at_q =
+    let p0 : p ≡ 0 = omega in let q0 : q ≡ 0 = omega in grind_qf (p0, q0, at_p, at_q)
+
+pub solution-insertion_sort-loop-i-init {𝓁} : solution-insertion_sort-loop-i-init-goal {𝓁}
+solution-insertion_sort-loop-i-init known = (one_is_ordered _, Perm.refl _)
+
+pub solution-insertion_sort-loop-j-preserved {𝓁} : solution-insertion_sort-loop-j-preserved-goal {𝓁}
+solution-insertion_sort-loop-j-preserved known =
+    let (x, y, at_i, at_j, new) = known.swap.ensures.value in
+    let less : y < x = grind_qf (at_i, at_j, known.element-items.is, known.element-items-2.is,
+        known.if-items-items.is) in
+    let (_, _, ordered, moved) = known.loop-j.invariant in
+    let back = Perm.trans (swap_permutes known.loop-j.items (known.loop-j.j - 1) known.loop-j.j at_i at_j) moved in
+    let fewer = swapped known.loop-j.items (known.loop-i.i + 1) (known.loop-j.j - 1) known.loop-j.j x y
+        omega omega at_i at_j less ordered in
+    (omega, grind,
+      subst (OrderedBut known.borrow-swap.new (known.loop-i.i + 1)) (sym known.j.is)
+        (subst (λ now. OrderedBut now (known.loop-i.i + 1) (known.loop-j.j - 1)) (sym new) fewer),
+      subst (λ now. Perm now known.args.items.old) (sym new) back)
+
+pub solution-insertion_sort-returns-clause-ascending {𝓁} :
+    solution-insertion_sort-returns-clause-ascending-goal {𝓁}
+solution-insertion_sort-returns-clause-ascending known i j a b le at_i at_j =
+    known.loop-i.invariant.0 i j a b le (grind (at_bound _ j at_j)) (grind_qf at_i) (grind_qf at_j)

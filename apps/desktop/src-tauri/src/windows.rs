@@ -8,8 +8,20 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::state::Shell;
 
-const PANEL_TABS: [&str; 9] = [
-    "files", "lead", "jobs", "changes", "routines", "usage", "activity", "history", "goals",
+/// Every tab of the UI's `DrawerTab`, with its window title.
+const PANELS: [(&str, &str); 12] = [
+    ("files", "Files"),
+    ("lead", "Lead"),
+    ("jobs", "Jobs"),
+    ("screens", "Screens"),
+    ("changes", "Changes"),
+    ("routines", "Routines"),
+    ("usage", "Usage"),
+    ("activity", "Activity"),
+    ("history", "History"),
+    ("goals", "Goals"),
+    ("source", "Source control"),
+    ("proofs", "Proofs"),
 ];
 
 pub fn on_event(shell: &Shell, window: &tauri::Window, event: &WindowEvent) {
@@ -238,7 +250,7 @@ pub fn close_panel(app: &tauri::AppHandle, shell: &Shell, tab: &str) -> Result<(
 }
 
 fn require_panel(tab: &str) -> Result<&str, String> {
-    if PANEL_TABS.contains(&tab) {
+    if PANELS.iter().any(|(known, _)| *known == tab) {
         Ok(tab)
     } else {
         Err("unknown panel".into())
@@ -246,18 +258,10 @@ fn require_panel(tab: &str) -> Result<&str, String> {
 }
 
 fn panel_title(tab: &str) -> &'static str {
-    match tab {
-        "files" => "Files",
-        "lead" => "Lead",
-        "jobs" => "Jobs",
-        "changes" => "Changes",
-        "routines" => "Routines",
-        "usage" => "Usage",
-        "activity" => "Activity",
-        "history" => "History",
-        "goals" => "Goals",
-        _ => "Legate",
-    }
+    PANELS
+        .iter()
+        .find(|(known, _)| *known == tab)
+        .map_or("Legate", |(_, title)| title)
 }
 
 fn open_page(
