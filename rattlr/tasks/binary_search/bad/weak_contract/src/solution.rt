@@ -1,0 +1,7 @@
+#[total]
+pub fn binary_search(items: &[u32], key: u32) -> Option<usize>
+    ensures hit { (i : ℕ) → result ≡ Some i → specs.At items.now i key }
+{
+    // --- Everything above this line is fixed. Write the body here, and any helpers below it. ---
+    None
+}

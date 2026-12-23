@@ -1,0 +1,38 @@
+//! Fixed. Parses standard input. Prints `error`, or for each pair the bytes of its key and of its
+//! value as numbers: `107 101 121 = 49`.
+
+#![targets("x86_64-linux")]
+
+mod solution;
+
+use std::io::{self, Read, Write};
+
+#[partial]
+fn show(output: &mut String, bytes: &[u8]) {
+    for byte in bytes {
+        output.push_str(&byte.to_string());
+        output.push(' ');
+    }
+}
+
+#[partial]
+#[unconfined]
+fn main() {
+    let mut text = Vec::new();
+    if io::stdin().read_to_end(&mut text).is_err() {
+        return;
+    }
+    let mut output = String::new();
+    match solution::parse(&text) {
+        Some(pairs) => {
+            for pair in &pairs {
+                show(&mut output, &pair.0);
+                output.push_str("= ");
+                show(&mut output, &pair.1);
+                output.push('\n');
+            }
+        }
+        None => output.push_str("error\n"),
+    }
+    let _ = io::stdout().write_all(output.as_bytes());
+}

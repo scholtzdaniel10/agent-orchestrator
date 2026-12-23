@@ -1,0 +1,22 @@
+#[total]
+pub fn binary_search(items: &[u32], key: u32) -> Option<usize>
+    ensures hit { (i : ℕ) → result ≡ Some i → specs.At items.now i key }
+    ensures miss { specs.Sorted items.now → result ≡ None → (i : ℕ) → ¬ specs.At items.now i key }
+{
+    // --- Everything above this line is fixed. Write the body here, and any helpers below it. ---
+    let mut low = 0;
+    let mut high = items.len();
+    while low < high {
+        let middle = low + (high - low) / 2;
+        let found = items[middle];
+        if found == key {
+            return Some(middle);
+        }
+        if found < key {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    None
+}

@@ -1,0 +1,39 @@
+#[total]
+pub fn parse(text: &[u8]) -> Option<Vec<(Vec<u8>, Vec<u8>)>>
+    ensures reads_back {
+        (pairs : List (List ℕ × List ℕ)) → specs.Valid pairs → text.now ≡ specs.format pairs
+        → result ≡ Some pairs
+    }
+    ensures only_valid {
+        (pairs : List (List ℕ × List ℕ)) → result ≡ Some pairs
+        → specs.Valid pairs × (specs.format pairs ≡ text.now)
+    }
+{
+    // --- Everything above this line is fixed. Write the body here, and any helpers below it. ---
+    let mut pairs = Vec::new();
+    let mut key = Vec::new();
+    let mut value = Vec::new();
+    let mut in_value = false;
+    for &byte in text {
+        if in_value {
+            if byte == b'\n' {
+                pairs.push((replace(&mut key, Vec::new()), replace(&mut value, Vec::new())));
+                in_value = false;
+            } else {
+                value.push(byte);
+            }
+        } else if byte == b'=' {
+            if key.is_empty() {
+                return None;
+            }
+            in_value = true;
+        } else if byte == b'\n' {
+            return None;
+        } else {
+            key.push(byte);
+        }
+    }
+    Some(pairs)
+}
+
+use std::mem::replace;

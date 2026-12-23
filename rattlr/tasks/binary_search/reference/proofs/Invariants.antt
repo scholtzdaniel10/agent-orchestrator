@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.solution.crate.given use solution-binary_search-given
+from Rattle.solution.specs use At, Sorted
+from RattleGenerated.Prelude use ℕ, ◌≤◌, ◌<◌, ◌-◌, length
+
+abbrev pub solution-binary_search {𝓁} : solution-binary_search-given {𝓁, _}
+solution-binary_search = record {
+  loop-low = λ now.
+      now.low ≤ now.high × now.high ≤ length now.items.now
+      × (Sorted now.items.now → (i : ℕ) → At now.items.now i now.key → now.low ≤ i × i < now.high);
+  loop-low-measure = λ now. now.high - now.low;
+}

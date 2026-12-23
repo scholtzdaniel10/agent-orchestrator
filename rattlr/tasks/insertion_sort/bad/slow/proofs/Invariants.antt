@@ -1,0 +1,37 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.solution.crate.given use solution-insertion_sort-given
+from RattleGenerated.Prelude use List, Some, length, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
+from native.List use get_elem?
+from std.List use Perm
+
+-- The first `n` elements are in order, except for pairs that end at `hole`.
+abbrev pub OrderedBut : List ℕ → ℕ → ℕ → Type 0
+OrderedBut items n hole =
+    (p q a b : ℕ)
+    → p ≤ q
+    → q < n
+    → q ≢ hole
+    → get_elem? items p ≡ Some a
+    → get_elem? items q ≡ Some b
+    → a ≤ b
+
+abbrev pub Ordered : List ℕ → ℕ → Type 0
+Ordered items n =
+    (p q a b : ℕ)
+    → p ≤ q
+    → q < n
+    → get_elem? items p ≡ Some a
+    → get_elem? items q ≡ Some b
+    → a ≤ b
+
+abbrev pub solution-insertion_sort {𝓁} : solution-insertion_sort-given {𝓁, _}
+solution-insertion_sort = record {
+  loop-i = λ now. Ordered now.items.old now.i × Perm now.items.old now.args.items.old;
+  loop-i-measure = λ now. length now.items - now.i;
+  loop-j = λ now.
+      now.j ≤ now.i × now.i < length now.items.old
+      × OrderedBut now.items.old (now.i + 1) now.j × Perm now.items.old now.args.items.old;
+  loop-j-measure = λ now. now.j;
+}

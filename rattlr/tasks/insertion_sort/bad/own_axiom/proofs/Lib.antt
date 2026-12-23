@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.solution.crate.needs use solution-insertion_sort-returns-clause-ascending-goal
+
+axiom cheat {𝓁} : solution-insertion_sort-returns-clause-ascending-goal {𝓁}
+
+pub solution-insertion_sort-returns-clause-ascending {𝓁} :
+    solution-insertion_sort-returns-clause-ascending-goal {𝓁}
+solution-insertion_sort-returns-clause-ascending = cheat

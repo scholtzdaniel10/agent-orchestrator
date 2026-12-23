@@ -1,0 +1,40 @@
+//! Fixed. Reads sorted numbers on the first line and keys on the second. For each key it prints the
+//! index that the search returned, or `none`.
+
+#![targets("x86_64-linux")]
+
+mod solution;
+
+use std::io::{self, Read, Write};
+
+#[partial]
+fn numbers(line: &str) -> Vec<u32> {
+    let mut found = Vec::new();
+    for word in line.split(' ') {
+        if let Ok(number) = word.parse::<u32>() {
+            found.push(number);
+        }
+    }
+    found
+}
+
+#[partial]
+#[unconfined]
+fn main() {
+    let mut text = String::new();
+    if io::stdin().read_to_string(&mut text).is_err() {
+        return;
+    }
+    let mut lines = text.lines();
+    let items = numbers(lines.next().unwrap_or(""));
+    let keys = numbers(lines.next().unwrap_or(""));
+    let mut output = String::new();
+    for key in &keys {
+        match solution::binary_search(&items, *key) {
+            Some(index) => output.push_str(&index.to_string()),
+            None => output.push_str("none"),
+        }
+        output.push('\n');
+    }
+    let _ = io::stdout().write_all(output.as_bytes());
+}

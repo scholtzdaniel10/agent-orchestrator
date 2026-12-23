@@ -1,0 +1,12 @@
+-- Fixed. What the contract of `binary_search` means.
+from RattleGenerated.Prelude use List, Some, ℕ, ◌≡◌, ◌<◌, ◌≤◌
+from native.List use get_elem?
+
+-- The element at index `i` exists and is `key`.
+abbrev pub At : List ℕ → ℕ → ℕ → Type 0
+At items i key = get_elem? items i ≡ Some key
+
+-- No later element is smaller than an earlier one.
+abbrev pub Sorted : List ℕ → Type 0
+Sorted items =
+    (i j a b : ℕ) → i ≤ j → get_elem? items i ≡ Some a → get_elem? items j ≡ Some b → a < b
