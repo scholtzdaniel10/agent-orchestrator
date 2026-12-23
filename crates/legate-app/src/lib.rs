@@ -20,6 +20,7 @@ mod paths;
 mod plugins;
 mod screens;
 mod session;
+mod studies;
 mod usage;
 mod watchdog;
 mod windows;

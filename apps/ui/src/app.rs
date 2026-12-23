@@ -16,8 +16,9 @@ use crate::components::SearchDialog;
 use crate::components::{
     ChangesTab, CrabdForehead, CrabdLegs, CrabdShape, ErrorBoundary, FilesPanel, FlowView,
     GoalsPanel, HistoryPanel, JobsPanel, LeadChat, MenuEntry, NewTaskDialog, PlaceSwitch,
-    ProjectBar, Routines, ScreensPanel, SettingsPage, SetupScreen, SidebarMenu, SourceControlPanel,
-    Star, TabIcon, TerminalWindow, UsageMeter, WindowBar, WindowControls, Workers, drag_window,
+    ProjectBar, ProofsPanel, Routines, ScreensPanel, SettingsPage, SetupScreen, SidebarMenu,
+    SourceControlPanel, Star, TabIcon, TerminalWindow, UsageMeter, WindowBar, WindowControls,
+    Workers, drag_window,
 };
 use crate::logic::agent_tabs::agent_jobs;
 use crate::logic::flow_events::FlowEvent;
@@ -253,9 +254,10 @@ pub fn App() -> Element {
             header { class: "app-header", onmousedown: move |event| drag_window(&event),
                 div { class: "app-brand",
                     span { class: "app-mark roman-standard", aria_hidden: "true",
-                        svg { view_box: "0 0 32 32", width: "30", height: "30", fill: "none", stroke: "currentColor", stroke_width: "1.4",
-                            path { d: "M13 26C5 22 4 12 10 6M19 26C27 22 28 12 22 6M8 18L3 15M7 13L4 9M9 9L8 4M24 18L29 15M25 13L28 9M23 9L24 4" }
-                            path { d: "M12 10H19M14 10V22H20" }
+                        // Drawn by scripts/logo/logo.py, like the app icon.
+                        svg { view_box: "0 0 32 32", width: "30", height: "30", fill: "currentColor",
+                            path { d: "M12.2 26.0Q9.7 22.2 5.0 24.2Q8.2 28.2 12.2 26.0ZM7.9 23.2Q7.4 18.5 2.1 18.2Q3.2 23.3 7.9 23.2ZM5.3 18.7Q7.0 14.4 2.6 11.8Q1.2 16.7 5.3 18.7ZM5.1 13.5Q8.3 10.6 5.7 6.5Q2.4 10.1 5.1 13.5ZM7.3 8.8Q10.9 7.8 10.5 3.5Q6.5 5.0 7.3 8.8ZM19.8 26.0Q23.8 28.2 27.0 24.2Q22.3 22.2 19.8 26.0ZM24.1 23.2Q28.8 23.3 29.9 18.2Q24.6 18.5 24.1 23.2ZM26.7 18.7Q30.8 16.7 29.4 11.8Q25.0 14.4 26.7 18.7ZM26.9 13.5Q29.6 10.1 26.3 6.5Q23.7 10.6 26.9 13.5ZM24.7 8.8Q25.5 5.0 21.5 3.5Q21.1 7.8 24.7 8.8Z" }
+                            path { d: "M12.0 9.3L17.6 9.3L17.6 10.5L16.1 10.9L16.1 19.6L19.3 19.6L20.5 16.9L21.6 16.9L21.3 21.3L12.0 21.3L12.0 20.1L13.4 19.7L13.4 10.9L12.0 10.5Z" }
                         }
                     }
                     div { class: "app-name", "Legate" }
@@ -1059,6 +1061,9 @@ fn TabBody(
                 });
                 store.drawer_tab.set("jobs".into());
             }),
+        } },
+        "proofs" => rsx! { ProofsPanel {
+            project: project.map(|item| item.path).unwrap_or_default(),
         } },
         "usage" => rsx! { UsageMeter {
             plans: plans,

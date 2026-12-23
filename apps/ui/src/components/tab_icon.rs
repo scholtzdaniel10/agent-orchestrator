@@ -44,6 +44,10 @@ pub fn TabIcon(tab: DrawerTab) -> Element {
             line { x1: "8", y1: "2.5", x2: "8", y2: "6" }
             line { x1: "3.5", y1: "10.5", x2: "12.5", y2: "10.5" }
         }),
+        DrawerTab::Proofs => glyph(rsx! {
+            path { d: "M8 1.8 13 3.6v3.9c0 3.2-2 5.4-5 6.7-3-1.3-5-3.5-5-6.7V3.6z" }
+            polyline { points: "5.6 7.9 7.4 9.7 10.6 6.1" }
+        }),
         DrawerTab::Routines => glyph(rsx! {
             path { d: "M13.3 8a5.3 5.3 0 1 1-5.3-5.3c1.5 0 2.9.6 3.9 1.6L13.3 5.7" }
             polyline { points: "13.3 2.8 13.3 5.7 10.3 5.7" }

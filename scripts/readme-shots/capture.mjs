@@ -942,6 +942,22 @@ index 1111111..2222222 100644
         return goals;
       case "list_triggers":
         return triggers;
+      case "proof_studies": {
+        const run = (task, agent, repeat, verdict, reason, rounds, agentSeconds, detail = "") => ({
+          task, agent, repeat, model: "demo", verdict, reason, rounds, agentSeconds, detail,
+        });
+        return [{
+          name: "demo-study",
+          runs: [
+            run("binary_search", "claude", "1", "pass", "", 1, 127),
+            run("binary_search", "codex", "1", "pass", "", 4, 504),
+            run("binary_search", "cursor", "1", "fail", "verify", 4, 1800, "error: `solution-find` has goals that its tactic doesn't prove"),
+            run("insertion_sort", "claude", "1", "pass", "", 3, 640),
+            run("insertion_sort", "claude", "2", "fail", "tests", 5, 1800, "nearly-sorted: exit timeout"),
+          ],
+          running: [{ task: "insertion_sort", agent: "codex", repeat: "1", round: 2 }],
+        }];
+      }
       case "list_routines":
         return routines;
       case "get_project_setup":
@@ -1145,6 +1161,13 @@ await waitFor(
 );
 await new Promise((r) => setTimeout(r, 400));
 await shot(page, "goals.png");
+
+await clickTab(page, "Proofs");
+await waitFor(page, () => !!document.querySelector(".proofs-cell"), "the proofs panel");
+await page.click(".proofs-cell[data-tone='mixed']");
+await waitFor(page, () => !!document.querySelector(".proofs-details pre"), "the runs of a result");
+await new Promise((r) => setTimeout(r, 400));
+await shot(page, "proofs.png");
 
 await clickTab(page, "Changes");
 await waitFor(

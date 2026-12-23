@@ -204,6 +204,10 @@ impl AppHandle {
         self.invoke(|world| world.list_jobs()).await
     }
 
+    pub async fn proof_studies(&self) -> Result<Vec<legate_core::studies::Study>, AppError> {
+        self.invoke(|world| world.proof_studies()).await
+    }
+
     pub async fn search_history(
         &self,
         query: String,

@@ -33,7 +33,7 @@ It is a **Rust** workspace: a Tauri 2 + Dioxus desktop app and a `legate` comman
 
 ![The window: projects and worktrees on the left, a live agent in the centre, files on the right](docs/screenshot.png)
 
-The window is a workspace. Projects and their worktrees sit on the left, agents work in the centre, and a panel on the right holds Files, the Lead, Jobs, Screens, Changes, Routines, Usage, Activity, History, Goals and Source control. **Layout** puts the panels on the right (Classic), under the projects (Side), below the terminals (Bottom) or out of the way (Focus); drag a rail icon to an edge, or pop a panel out into its own window. **Files** has a built-in editor, and **Source control** commits, pushes and opens pull requests.
+The window is a workspace. Projects and their worktrees sit on the left, agents work in the centre, and a panel on the right holds Files, the Lead, Jobs, Screens, Changes, Routines, Usage, Activity, History, Goals, Source control and Proofs. **Layout** puts the panels on the right (Classic), under the projects (Side), below the terminals (Bottom) or out of the way (Focus); drag a rail icon to an edge, or pop a panel out into its own window. **Files** has a built-in editor, and **Source control** commits, pushes and opens pull requests. **Proofs** shows the results of [Rattlr](rattlr/README.md), a benchmark that lets a verifier judge what each agent wrote.
 
 ### Themes
 
