@@ -54,6 +54,7 @@ In one insertion sort run, Codex deleted the marked line that must stay, and los
 - An agent couldn't run the verifier itself. It got one answer per round, in a new conversation each time.
 - Effort was only fixed for Cursor, as part of its model name. Claude and Codex used their defaults.
 - Personal settings were turned off for Claude. Codex once looked for a personal skill that wasn't there, so some of its user's setup may have reached it.
+- Codex ran on a free ChatGPT plan with `gpt-6-luna`. A paid plan or another model may do better.
 - Three runs per task are few, and there are only three tasks. Small differences mean nothing.
 - All of this ran on Windows with Legate in between. It says little about other setups.
 
