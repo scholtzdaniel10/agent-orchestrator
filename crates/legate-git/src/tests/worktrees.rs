@@ -311,6 +311,32 @@ async fn diff_contains_the_added_line_and_is_cut_at_the_cap() {
     assert!(cut.starts_with("diff --git"));
 }
 
+/// Windows keeps a file another program has open without delete sharing.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_merge_whose_worktree_is_locked_still_reports_the_change_as_applied() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (temp, project, wt) = crate::test_support::temp_project();
+    let _keep = temp;
+    let trees = Worktrees::new(&wt);
+    let created = trees
+        .create(&project, "1234abcd-0000-0000-0000-000000000000", None)
+        .await
+        .unwrap();
+    fs::write(created.path.join("added.txt"), "fresh\n").unwrap();
+    const FILE_SHARE_READ: u32 = 1;
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(created.path.join("added.txt"))
+        .unwrap();
+    let merged = trees.merge(&project, &created.id).await.unwrap();
+    drop(held);
+    assert!(merged.ok, "{}", merged.message);
+    assert!(merged.message.contains("could not be removed"));
+    assert_eq!(short_status(&project), ["A  added.txt"]);
+}
+
 #[tokio::test]
 async fn merge_stages_the_change_without_a_new_commit() {
     let (temp, project, wt) = crate::test_support::temp_project();

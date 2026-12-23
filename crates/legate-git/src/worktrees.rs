@@ -419,10 +419,14 @@ impl Worktrees {
         git_ok(&strings(&["apply", "--index", &file_s]), &top).await?;
         let about = self.info(project).await;
         let where_ = about.branch.unwrap_or_else(|| "the project".to_string());
-        self.discard(project, &located.id).await?;
+        // The change is in the project from here on, so a folder that will not go is not a failure.
+        let left = match self.discard(project, &located.id).await {
+            Ok(()) => String::new(),
+            Err(err) => format!("; its worktree could not be removed: {err}"),
+        };
         Ok(MergeOutcome {
             ok: true,
-            message: format!("applied to {where_} as staged changes"),
+            message: format!("applied to {where_} as staged changes{left}"),
         })
     }
 

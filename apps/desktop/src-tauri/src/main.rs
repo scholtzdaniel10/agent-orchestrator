@@ -142,6 +142,7 @@ fn main() -> anyhow::Result<()> {
             commands::get_lead_model,
             commands::set_lead_model,
             commands::list_efforts,
+            commands::lead_commands,
             commands::get_lead_effort,
             commands::set_lead_effort,
             commands::get_lead_access,

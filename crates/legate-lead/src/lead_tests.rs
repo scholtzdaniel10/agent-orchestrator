@@ -143,6 +143,7 @@ fn init(session: &str, model: Option<&str>) -> AgentEvent {
     AgentEvent::Init {
         session_id: session.to_string(),
         model: model.map(str::to_string),
+        commands: Vec::new(),
     }
 }
 
@@ -522,6 +523,7 @@ struct LeadEnv {
     prefer: Option<Rc<dyn Fn() -> Option<ProviderId>>>,
     model_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
     effort_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
+    commands_seen: Option<crate::lead::CommandsSeen>,
     project: Option<Rc<dyn Fn() -> String>>,
     context_for: Option<legate_core::ContextFor>,
 }
@@ -589,6 +591,7 @@ fn open_lead(lanes: &[Lane], store: &Rc<Store>, env: LeadEnv) -> Rc<Lead> {
         now: env.now,
         model_for: env.model_for,
         effort_for: env.effort_for,
+        commands_seen: env.commands_seen,
         plan_check: None,
         context_for: env.context_for,
         proving: None,
@@ -3074,6 +3077,90 @@ fn a_lead_turn_runs_at_the_effort_chosen_for_its_plan() {
         with_lead(&[cursor], env, |lead, _store| async move {
             lead.send("plan the work").await.unwrap();
             assert_eq!(lane.calls()[0].opts.effort.as_deref(), Some("xhigh"));
+        })
+        .await;
+    });
+}
+
+#[test]
+fn a_path_or_a_lone_slash_is_not_a_command() {
+    use crate::lead::starts_with_command;
+    for text in [
+        "/review",
+        "/review the router",
+        "/superpowers:brainstorming it",
+    ] {
+        assert!(starts_with_command(text), "{text}");
+    }
+    for text in [
+        "/etc/hosts is wrong",
+        "/",
+        "/ review",
+        "look at /review",
+        "",
+    ] {
+        assert!(!starts_with_command(text), "{text}");
+    }
+}
+
+#[test]
+fn a_slash_command_leads_the_prompt_and_the_cli_s_commands_are_passed_on() {
+    drive(async {
+        let listed = |session: &str| AgentEvent::Init {
+            session_id: session.to_string(),
+            model: None,
+            commands: vec!["review".to_string(), "tidy".to_string()],
+        };
+        let claude = Lane::new(
+            ProviderId::Claude,
+            vec![
+                events(vec![
+                    listed("sess-1"),
+                    result(true, "ok", Some("sess-1"), 1.0, 1),
+                ]),
+                events(vec![
+                    listed("sess-1"),
+                    result(true, "ok", Some("sess-1"), 1.0, 1),
+                ]),
+            ],
+        );
+        let lane = claude.clone();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let log = Rc::clone(&seen);
+        let env = LeadEnv {
+            commands_seen: Some(Rc::new(move |id, commands: &[String]| {
+                log.borrow_mut().push((id, commands.to_vec()));
+            })),
+            ..LeadEnv::default()
+        };
+        with_lead(&[claude], env, |lead, _store| async move {
+            lead.send("/review the router").await.unwrap();
+            lead.send("/tidy docs").await.unwrap();
+            let calls = lane.calls();
+            assert!(
+                calls[0].prompt.starts_with("/review the router\n\n"),
+                "{}",
+                calls[0].prompt
+            );
+            assert!(calls[0].prompt.contains(LEAD_INSTRUCTIONS));
+            assert!(
+                calls[1].prompt.starts_with("/tidy docs"),
+                "{}",
+                calls[1].prompt
+            );
+            assert_eq!(
+                *seen.borrow(),
+                vec![
+                    (
+                        ProviderId::Claude,
+                        vec!["review".to_string(), "tidy".to_string()]
+                    ),
+                    (
+                        ProviderId::Claude,
+                        vec!["review".to_string(), "tidy".to_string()]
+                    ),
+                ]
+            );
         })
         .await;
     });

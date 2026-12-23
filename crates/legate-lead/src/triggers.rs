@@ -1,6 +1,6 @@
 //! When a goal starts by itself: a time of day, every few hours, or a GitHub watch.
 
-use chrono::{Datelike, Local, TimeZone};
+use chrono::{Local, TimeZone};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -133,13 +133,8 @@ pub fn next_due(trigger: &Trigger, now: i64) -> Option<i64> {
         return None;
     }
     let (hour, minute) = clock(trigger.at.as_deref().unwrap_or(""))?;
-    if hour > 23 || minute > 59 {
-        return None;
-    }
     let now_dt = Local.timestamp_millis_opt(now).single()?;
-    let mut due = Local
-        .with_ymd_and_hms(now_dt.year(), now_dt.month(), now_dt.day(), hour, minute, 0)
-        .single()?;
+    let mut due = local_time(now_dt.date_naive(), hour, minute)?;
     let due_ms = due.timestamp_millis();
     let roll = match trigger.last_fired {
         Some(last) => last >= due_ms,
@@ -147,11 +142,20 @@ pub fn next_due(trigger: &Trigger, now: i64) -> Option<i64> {
     };
     if roll {
         let next = due.date_naive() + chrono::Days::new(1);
-        due = Local
-            .with_ymd_and_hms(next.year(), next.month(), next.day(), hour, minute, 0)
-            .single()?;
+        due = local_time(next, hour, minute)?;
     }
     Some(due.timestamp_millis())
+}
+
+/// A clock time on a day. A time a clock change repeats is its first one; a time it skips is an
+/// hour later.
+fn local_time(day: chrono::NaiveDate, hour: u32, minute: u32) -> Option<chrono::DateTime<Local>> {
+    let time = day.and_hms_opt(hour, minute, 0)?;
+    Local.from_local_datetime(&time).earliest().or_else(|| {
+        Local
+            .from_local_datetime(&(time + chrono::Duration::hours(1)))
+            .earliest()
+    })
 }
 
 pub fn is_due(trigger: &Trigger, now: i64) -> bool {
@@ -230,22 +234,21 @@ pub fn github_firings(trigger: &Trigger, facts: &GithubFacts) -> Vec<Firing> {
     }
 }
 
-pub fn fresh_firings(trigger: &Trigger, facts: &GithubFacts) -> (Vec<Firing>, Vec<String>) {
-    let all = github_firings(trigger, facts);
+/// The next thing a GitHub watch should act on, and the keys it has now dealt with. The first
+/// look only remembers what is there. Later looks fire one item each and leave the rest unseen,
+/// so several new issues start goals one look at a time instead of all at once.
+pub fn fresh_firings(trigger: &Trigger, facts: &GithubFacts) -> (Option<Firing>, Vec<String>) {
+    let mut fresh = github_firings(trigger, facts);
+    fresh.retain(|firing| !trigger.seen.contains(&firing.key));
     let mut seen = trigger.seen.clone();
     let fire = if trigger.primed {
-        all.iter()
-            .filter(|firing| !seen.iter().any(|key| key == &firing.key))
-            .cloned()
-            .collect()
+        // `gh` lists the newest first; take the oldest so none waits behind later ones.
+        fresh.pop()
     } else {
-        Vec::new()
+        seen.extend(fresh.into_iter().map(|firing| firing.key));
+        None
     };
-    for firing in &all {
-        if !seen.iter().any(|key| key == &firing.key) {
-            seen.push(firing.key.clone());
-        }
-    }
+    seen.extend(fire.iter().map(|firing| firing.key.clone()));
     if seen.len() > 300 {
         seen = seen.split_off(seen.len() - 300);
     }
@@ -298,7 +301,7 @@ fn is_clock(value: &str) -> bool {
     clock(value).is_some()
 }
 
-/// `HH:MM` with one or two hour digits. Does not check the hour is under 24; [`next_due`] does.
+/// `HH:MM` with one or two hour digits, from 0:00 to 23:59.
 fn clock(value: &str) -> Option<(u32, u32)> {
     let (hour, minute) = value.split_once(':')?;
     if !(1..=2).contains(&hour.len()) || minute.len() != 2 {
@@ -309,7 +312,8 @@ fn clock(value: &str) -> Option<(u32, u32)> {
     {
         return None;
     }
-    Some((hour.parse().ok()?, minute.parse().ok()?))
+    let (hour, minute) = (hour.parse().ok()?, minute.parse().ok()?);
+    (hour <= 23 && minute <= 59).then_some((hour, minute))
 }
 
 pub fn parse_pulls(json: &str) -> Vec<PullFact> {
@@ -543,17 +547,19 @@ mod tests {
 
     #[test]
     fn new_triggers_check_their_input() {
-        let bad_time = new_trigger(NewTrigger {
-            project: "/p".into(),
-            kind: TriggerKind::Daily,
-            at: Some("soon".into()),
-            hours: None,
-            text: Some("x".into()),
-            check: None,
-            max_rounds: None,
-            now: 0,
-        });
-        assert!(bad_time.unwrap_err().to_string().contains("Give a time"));
+        for at in ["soon", "24:30", "09:75"] {
+            let bad_time = new_trigger(NewTrigger {
+                project: "/p".into(),
+                kind: TriggerKind::Daily,
+                at: Some(at.into()),
+                hours: None,
+                text: Some("x".into()),
+                check: None,
+                max_rounds: None,
+                now: 0,
+            });
+            assert!(bad_time.unwrap_err().to_string().contains("Give a time"));
+        }
         let blank = new_trigger(NewTrigger {
             project: "/p".into(),
             kind: TriggerKind::Hourly,
@@ -621,26 +627,21 @@ mod tests {
         rows.pulls = pulls.clone();
         let (fire, seen) = fresh_firings(&trigger, &rows);
         assert_eq!(
-            fire.iter()
-                .map(|firing| firing.key.as_str())
-                .collect::<Vec<_>>(),
-            vec!["pr:12:aaa"]
+            fire.as_ref().map(|firing| firing.key.as_str()),
+            Some("pr:12:aaa")
         );
-        assert!(fire[0].text.contains("#12 \"Login\""));
+        assert!(fire.unwrap().text.contains("#12 \"Login\""));
         trigger.seen = seen;
         let (again, _) = fresh_firings(&trigger, &rows);
-        assert!(again.is_empty());
+        assert!(again.is_none());
         rows.pulls = vec![PullFact {
             sha: "ddd".into(),
             ..pulls[0].clone()
         }];
         let (pushed, _) = fresh_firings(&trigger, &rows);
         assert_eq!(
-            pushed
-                .iter()
-                .map(|firing| firing.key.as_str())
-                .collect::<Vec<_>>(),
-            vec!["pr:12:ddd"]
+            pushed.map(|firing| firing.key),
+            Some("pr:12:ddd".to_string())
         );
     }
 
@@ -665,7 +666,7 @@ mod tests {
         let mut rows = facts();
         rows.issues = old.clone();
         let (primed, seen) = fresh_firings(&trigger, &rows);
-        assert!(primed.is_empty());
+        assert!(primed.is_none());
         let mut next_trigger = trigger;
         next_trigger.primed = true;
         next_trigger.seen = seen;
@@ -674,10 +675,25 @@ mod tests {
             title: "Crash on save".into(),
             body: "Steps…".into(),
         });
-        let (next, _) = fresh_firings(&next_trigger, &rows);
-        assert_eq!(next.len(), 1);
-        assert!(next[0].text.contains("issue #2: Crash on save"));
-        assert!(next[0].text.contains("Also: Keep it small"));
+        rows.issues.insert(
+            0,
+            IssueFact {
+                number: 3,
+                title: "Slow start".into(),
+                body: String::new(),
+            },
+        );
+        rows.issues.swap(1, 2);
+        // Newest first, as `gh` lists them: 3, 2, 1.
+        let (next, seen) = fresh_firings(&next_trigger, &rows);
+        let next = next.unwrap();
+        assert!(next.text.contains("issue #2: Crash on save"));
+        assert!(next.text.contains("Also: Keep it small"));
+        next_trigger.seen = seen;
+        let (later, seen) = fresh_firings(&next_trigger, &rows);
+        assert_eq!(later.unwrap().key, "issue:3");
+        next_trigger.seen = seen;
+        assert!(fresh_firings(&next_trigger, &rows).0.is_none());
         let _ = Firing {
             key: String::new(),
             text: String::new(),

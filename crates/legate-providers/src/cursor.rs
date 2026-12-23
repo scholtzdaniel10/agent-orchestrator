@@ -562,6 +562,7 @@ fn init_event(line: &CursorLine<'_>) -> Option<AgentEvent> {
     Some(AgentEvent::Init {
         session_id: line.session_id.as_ref()?.to_string(),
         model: line.model.as_ref().map(|model| model.to_string()),
+        commands: Vec::new(),
     })
 }
 

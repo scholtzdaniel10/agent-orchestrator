@@ -739,6 +739,10 @@ impl AppHandle {
         self.invoke(move |world| world.list_efforts(provider)).await
     }
 
+    pub async fn lead_commands(&self) -> Result<Vec<String>, AppError> {
+        self.invoke(|world| world.lead_commands()).await
+    }
+
     pub async fn get_lead_effort(&self, provider: ProviderId) -> Result<Option<String>, AppError> {
         self.invoke(move |world| world.get_lead_effort(provider))
             .await

@@ -775,6 +775,8 @@ impl Orchestrator {
                 job.error = Some("stopped".to_string());
             }
             self.emit_status(id);
+            // A job waiting for its second plan still holds the screen and tools of its first.
+            self.close_screen_if_done(id);
             self.resolve_idle();
             return Ok(self.record_of(id));
         }
@@ -1565,7 +1567,9 @@ impl Orchestrator {
 
     fn apply_event(&self, job_id: &str, provider: ProviderId, event: AgentEvent) -> Applied {
         match event {
-            AgentEvent::Init { session_id, model } => {
+            AgentEvent::Init {
+                session_id, model, ..
+            } => {
                 if let Some(job) = self.inner.borrow_mut().jobs.get_mut(job_id) {
                     job.session_id = Some(session_id);
                     if let Some(model) = model {
@@ -2057,6 +2061,7 @@ impl Orchestrator {
                         });
                     }
                     self.emit_status(&id);
+                    self.close_screen_if_done(&id);
                     continue;
                 }
                 self.requeue(&id, adapter, false, "", None);
@@ -2103,6 +2108,7 @@ impl Orchestrator {
                 });
             }
             self.emit_status(job_id);
+            self.close_screen_if_done(job_id);
             return;
         };
         if record_failure {

@@ -155,8 +155,9 @@ pub(crate) fn confirm_discard_editor(mut store: Store) -> bool {
 pub fn boot(store: Store) {
     let clock = store.now;
     spawn_local(async move {
-        load(store).await;
+        // Listen first: a job that ends while the lists load would otherwise show as running on.
         listen(store).await;
+        load(store).await;
     });
     spawn_local(async move {
         let mut clock = clock;
@@ -221,6 +222,9 @@ async fn load(mut store: Store) {
     store.booted.set(true);
 }
 
+/// How often one terminal's output counts as new activity. Well under a card's "working" time.
+const ACTIVITY_EVERY_MS: i64 = 1_000;
+
 async fn listen(store: Store) {
     let mut screens = store.screens;
     let _ = api::on_screens(move |list| screens.set(list)).await;
@@ -268,6 +272,11 @@ async fn listen(store: Store) {
     let mut now = store.now;
     let _ = api::on_terminal_data(move |TerminalData { id, data: _ }| {
         let stamp = now_ms();
+        // Setting these redraws the whole window, and a busy agent prints many times a second.
+        let last = activity.peek().get(&id).copied();
+        if last.is_some_and(|last| (0..ACTIVITY_EVERY_MS).contains(&(stamp - last))) {
+            return;
+        }
         now.set(stamp);
         activity.with_mut(|map| {
             map.insert(id, stamp);
@@ -372,7 +381,7 @@ fn upsert<T>(list: &mut Vec<T>, next: T, id: impl Fn(&T) -> &str) {
 }
 
 fn make_bus() -> TerminalBus {
-    create_terminal_bus(
+    let bus = create_terminal_bus(
         |mut deliver| {
             spawn_local(async move {
                 let _ = api::on_terminal_data(move |chunk| {
@@ -383,7 +392,17 @@ fn make_bus() -> TerminalBus {
             Box::new(|| {})
         },
         None,
-    )
+    );
+    let closed = bus.clone();
+    spawn_local(async move {
+        let _ = api::on_terminal_update(move |TerminalUpdate { info, removed }| {
+            if removed {
+                closed.forget(&info.id);
+            }
+        })
+        .await;
+    });
+    bus
 }
 
 pub fn now_ms() -> i64 {

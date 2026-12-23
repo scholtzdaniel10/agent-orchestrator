@@ -556,7 +556,9 @@ async fn assert_read_roundtrip(mode: Mode) {
     assert_eq!(events.len(), 5, "{events:?}");
 
     match &events[0] {
-        AgentEvent::Init { session_id, model } => {
+        AgentEvent::Init {
+            session_id, model, ..
+        } => {
             assert_eq!(session_id, "job-1");
             assert_eq!(model.as_deref(), Some("coder-agent"));
         }

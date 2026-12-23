@@ -518,6 +518,14 @@ impl Agent {
                 args: step.args.clone(),
             });
             let result = self.run_tool(&step);
+            // Reading a file again after writing it is a check, not a repeat.
+            if self
+                .tools
+                .iter()
+                .any(|tool| tool.name == step.tool && tool.changes)
+            {
+                results.clear();
+            }
             results.push((signature, result.clone()));
             emit(StepEvent::ToolResult {
                 name: step.tool.clone(),

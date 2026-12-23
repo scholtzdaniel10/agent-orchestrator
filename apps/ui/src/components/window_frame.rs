@@ -9,6 +9,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::api;
+use crate::state::{Store, confirm_discard_editor};
 
 /// What a press on these does not start a window drag from.
 const INTERACTIVE: &str = "button, a, input, textarea, select, summary, details, label, [role='button'], [role='menu'], [contenteditable='true'], .no-drag";
@@ -75,6 +76,7 @@ pub fn WindowControls() -> Element {
             }
         },
     );
+    let store = try_use_context::<Store>();
     if !api::in_desktop() {
         return rsx! {};
     }
@@ -119,7 +121,11 @@ pub fn WindowControls() -> Element {
                 r#type: "button",
                 title: "Close",
                 aria_label: "Close",
-                onclick: move |_| { spawn(async move { let _ = api::window_control("close").await; }); },
+                onclick: move |_| {
+                    if store.is_none_or(confirm_discard_editor) {
+                        spawn(async move { let _ = api::window_control("close").await; });
+                    }
+                },
                 svg { view_box: "0 0 10 10", width: "10", height: "10", "aria-hidden": "true",
                     path { d: "M0.5 0.5L9.5 9.5M9.5 0.5L0.5 9.5", stroke: "currentColor", stroke_width: "1.1" }
                 }

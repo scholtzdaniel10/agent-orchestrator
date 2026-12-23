@@ -261,6 +261,9 @@ pub enum AgentEvent {
         session_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
+        /// The commands and skills the CLI lists (Claude's `slash_commands`), if it lists any.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        commands: Vec<String>,
     },
     #[serde(rename = "text")]
     Text { text: String },

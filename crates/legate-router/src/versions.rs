@@ -103,11 +103,7 @@ fn numeric_parts(version: &str) -> Option<Vec<u64>> {
 }
 
 fn cursor_date(version: &str) -> Option<&str> {
-    let bytes = version.as_bytes();
-    if bytes.len() < 10 {
-        return None;
-    }
-    let date = &version[..10];
+    let date = version.get(..10)?;
     let chars: Vec<char> = date.chars().collect();
     if chars.len() != 10 {
         return None;

@@ -480,6 +480,8 @@ struct ClaudeLine<'a> {
     total_cost_usd: Option<f64>,
     #[serde(borrow, default)]
     usage: Option<&'a RawValue>,
+    #[serde(borrow, default)]
+    slash_commands: Option<&'a RawValue>,
 }
 
 fn map_claude(line: &ClaudeLine<'_>, state: &mut StepParseState) -> Vec<AgentEvent> {
@@ -527,6 +529,11 @@ fn init_event(line: &ClaudeLine<'_>) -> Option<AgentEvent> {
     Some(AgentEvent::Init {
         session_id,
         model: line.model.as_ref().map(|model| model.to_string()),
+        // A list in an unexpected shape reads as none: the run goes on without it.
+        commands: line
+            .slash_commands
+            .and_then(|raw| serde_json::from_str::<Vec<String>>(raw.get()).ok())
+            .unwrap_or_default(),
     })
 }
 

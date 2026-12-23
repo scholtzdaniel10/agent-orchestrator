@@ -1224,6 +1224,7 @@ fn an_init_model_is_stored_copied_and_emitted() {
                     AgentEvent::Init {
                         session_id: "s1".into(),
                         model: Some("claude-opus-4-8".into()),
+                        commands: Vec::new(),
                     },
                     AgentEvent::Result {
                         ok: true,
@@ -1274,6 +1275,7 @@ fn failover_clears_the_model_until_the_next_provider_reports_one() {
                     AgentEvent::Init {
                         session_id: "s1".into(),
                         model: Some("opus".into()),
+                        commands: Vec::new(),
                     },
                     text("partial"),
                     limit(None),
@@ -1288,6 +1290,7 @@ fn failover_clears_the_model_until_the_next_provider_reports_one() {
                     AgentEvent::Init {
                         session_id: "s2".into(),
                         model: Some("composer".into()),
+                        commands: Vec::new(),
                     },
                     AgentEvent::Result {
                         ok: true,
@@ -4099,5 +4102,49 @@ fn run_options_carries_the_jobs_project_context() {
             options[0].context.as_ref().map(|note| note.dir.as_str()),
             Some("C:/ctx/shop")
         );
+    });
+}
+
+#[test]
+fn stopping_a_job_that_waits_for_its_second_plan_closes_its_screen() {
+    drive(async {
+        let held = Flag::new();
+        let mut busy = ok("busy");
+        busy.gate = Some(held.clone());
+        let claude = FakeAdapter::new(
+            ProviderId::Claude,
+            vec![Script {
+                events: vec![limit(None)],
+                ..Script::default()
+            }],
+        );
+        let cursor = FakeAdapter::new(ProviderId::Cursor, vec![busy]);
+        let opts = Opts {
+            rules: Some(rules_with(1)),
+            ..Opts::default()
+        };
+        with_orch(vec![claude, cursor], opts, |orch, _| async move {
+            let screens = Rc::new(FakeScreens {
+                opened: RefCell::new(Vec::new()),
+                closed: RefCell::new(Vec::new()),
+                fail: None,
+            });
+            orch.set_screens(screens.clone());
+            go_on(&orch, JobType::Planning, "busy", ProviderId::Cursor);
+            let job = browser_job(&orch, "look at the page");
+            wait_for(|| {
+                let job = orch.get(&job.id).unwrap();
+                job.status == JobStatus::Queued && job.provider == Some(ProviderId::Cursor)
+            })
+            .await;
+            assert_eq!(screens.opened.borrow().len(), 1);
+            assert!(screens.closed.borrow().is_empty());
+            orch.cancel(&job.id).unwrap();
+            wait_for(|| !screens.closed.borrow().is_empty()).await;
+            assert_eq!(*screens.closed.borrow(), vec![job.id.clone()]);
+            held.trip();
+            orch.idle().await;
+        })
+        .await;
     });
 }

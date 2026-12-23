@@ -618,6 +618,7 @@ async fn boot(
     let prefer_settings = Rc::clone(&settings);
     let lead_model_settings = Rc::clone(&settings);
     let lead_effort_settings = Rc::clone(&settings);
+    let lead_command_settings = Rc::clone(&settings);
     let lead_project = project.borrow().clone();
     let lead = Lead::new(LeadOpts {
         adapters: vec![
@@ -642,6 +643,14 @@ async fn boot(
         })),
         effort_for: Some(Rc::new(move |id| {
             lead_effort_settings.borrow().lead_effort(id)
+        })),
+        commands_seen: Some(Rc::new(move |id, commands: &[String]| {
+            if let Err(err) = lead_command_settings
+                .borrow_mut()
+                .set_lead_commands(id, commands)
+            {
+                tracing::warn!("could not save the Lead's commands: {err}");
+            }
         })),
         plan_check: Some(Rc::new(GitPlanCheck(worktrees_dir.clone()))),
         context_for: Some(crate::context::note_for(&context_notes)),

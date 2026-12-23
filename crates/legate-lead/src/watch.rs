@@ -166,59 +166,107 @@ impl TriggerService {
 
     async fn tick(&self) -> Result<(), LeadError> {
         let now = (self.now)();
-        for mut trigger in self.enabled()? {
-            if is_scheduled(trigger.kind) && crate::triggers::is_due(&trigger, now) {
-                self.fire(&mut trigger, None).await;
-            }
-        }
-        let mut by_project: HashMap<String, Vec<Trigger>> = HashMap::new();
         for trigger in self.enabled()? {
-            if is_scheduled(trigger.kind) {
-                continue;
+            if is_scheduled(trigger.kind)
+                && crate::triggers::is_due(&trigger, now)
+                && !self.goals.active(&trigger.project, &trigger.id)
+            {
+                self.fire(&trigger, None).await;
             }
-            by_project
-                .entry(trigger.project.clone())
-                .or_default()
-                .push(trigger);
         }
-        for (project, list) in by_project {
+        let projects: HashSet<String> = self
+            .enabled()?
+            .into_iter()
+            .filter(|trigger| !is_scheduled(trigger.kind))
+            .map(|trigger| trigger.project)
+            .collect();
+        for project in projects {
             let last = self.last_look.borrow().get(&project).copied();
             if last.is_some_and(|last| now.saturating_sub(last) < GITHUB_EVERY_MS) {
                 continue;
             }
-            if !is_dir(&project) {
-                continue;
-            }
-            self.last_look.borrow_mut().insert(project.clone(), now);
-            let kinds: Vec<TriggerKind> = list.iter().map(|trigger| trigger.kind).collect();
-            let facts = match github_facts(self.commands.as_ref(), &project, &kinds).await {
-                Ok(facts) => facts,
-                Err(err) => {
-                    for mut trigger in list {
-                        trigger.last_error = Some(err.clone());
-                        let _ = self.store.save(&trigger);
-                    }
-                    continue;
-                }
-            };
-            for mut trigger in list {
-                let (fire, seen) = fresh_firings(&trigger, &facts);
-                trigger.seen = seen;
-                trigger.primed = true;
-                trigger.last_error = None;
-                let _ = self.store.save(&trigger);
-                if let Some(first) = fire.into_iter().next() {
-                    self.fire(&mut trigger, Some(&first)).await;
-                }
+            if is_dir(&project) {
+                self.look(&project).await?;
             }
         }
         Ok(())
     }
 
-    async fn fire(&self, trigger: &mut Trigger, firing: Option<&Firing>) {
-        if self.goals.active(&trigger.project, &trigger.id) && firing.is_none() {
-            return;
+    /// Run a trigger now: a schedule fires, a GitHub watch looks.
+    pub async fn run_now(&self, trigger: &Trigger) -> Result<(), LeadError> {
+        if is_scheduled(trigger.kind) {
+            self.fire(trigger, None).await;
+            return Ok(());
         }
+        self.look(&trigger.project).await
+    }
+
+    /// Ask GitHub about a project once and act on what its watches have not seen.
+    async fn look(&self, project: &str) -> Result<(), LeadError> {
+        self.last_look
+            .borrow_mut()
+            .insert(project.to_string(), (self.now)());
+        let watches: Vec<Trigger> = self
+            .enabled()?
+            .into_iter()
+            .filter(|trigger| trigger.project == project && !is_scheduled(trigger.kind))
+            .collect();
+        if watches.is_empty() {
+            return Ok(());
+        }
+        let kinds: Vec<TriggerKind> = watches.iter().map(|trigger| trigger.kind).collect();
+        let facts = match github_facts(self.commands.as_ref(), project, &kinds).await {
+            Ok(facts) => facts,
+            Err(err) => {
+                for watch in watches {
+                    self.update(&watch.id, |trigger| trigger.last_error = Some(err.clone()));
+                }
+                return Ok(());
+            }
+        };
+        for watch in watches {
+            let mut fire = None;
+            let updated = self.update(&watch.id, |trigger| {
+                // Turned off while GitHub answered: what is new waits until it is on again.
+                if !trigger.enabled {
+                    return;
+                }
+                let (next, seen) = fresh_firings(trigger, &facts);
+                fire = next;
+                trigger.seen = seen;
+                trigger.primed = true;
+                trigger.last_error = None;
+            });
+            if let (Some(trigger), Some(firing)) = (updated, fire) {
+                self.fire(&trigger, Some(&firing)).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// Change a trigger as it is stored now. `None` when it was removed meanwhile: a copy read
+    /// before a wait must not be saved back over an edit or a removal.
+    fn update(&self, id: &str, change: impl FnOnce(&mut Trigger)) -> Option<Trigger> {
+        let rows = match self.store.load() {
+            Ok(rows) => rows,
+            Err(err) => {
+                tracing::error!("{err}");
+                return None;
+            }
+        };
+        let mut trigger = rows
+            .iter()
+            .filter_map(|raw| crate::triggers::parse_stored(raw))
+            .find(|trigger| trigger.id == id)?;
+        change(&mut trigger);
+        if let Err(err) = self.store.save(&trigger) {
+            tracing::error!("{err}");
+            return None;
+        }
+        Some(trigger)
+    }
+
+    async fn fire(&self, trigger: &Trigger, firing: Option<&Firing>) {
         let mut text = firing
             .map(|firing| firing.text.clone())
             .unwrap_or_else(|| trigger.text.clone());
@@ -243,9 +291,13 @@ impl TriggerService {
                 text.push_str(&tail);
             }
         }
-        trigger.last_fired = Some((self.now)());
-        trigger.last_error = None;
-        let _ = self.store.save(trigger);
+        let now = (self.now)();
+        let Some(trigger) = self.update(&trigger.id, |trigger| {
+            trigger.last_fired = Some(now);
+            trigger.last_error = None;
+        }) else {
+            return;
+        };
         let input = NewGoal {
             project: trigger.project.clone(),
             text,
@@ -254,12 +306,13 @@ impl TriggerService {
             quick: None,
             source: Some(crate::goals::GoalSource {
                 id: trigger.id.clone(),
-                label: label(trigger, firing),
+                label: label(&trigger, firing),
             }),
         };
         if let Err(err) = self.goals.start(input).await {
-            trigger.last_error = Some(err.to_string());
-            let _ = self.store.save(trigger);
+            self.update(&trigger.id, |trigger| {
+                trigger.last_error = Some(err.to_string());
+            });
         }
     }
 
@@ -511,6 +564,71 @@ mod tests {
         fn active(&self, _project: &str, _source_id: &str) -> bool {
             false
         }
+    }
+
+    /// `gh` with one open issue; the person removes the trigger while it answers.
+    struct RemovesTrigger(std::sync::mpsc::Sender<()>);
+
+    #[async_trait::async_trait]
+    impl CommandRun for RemovesTrigger {
+        async fn run(
+            &self,
+            command: &str,
+            _args: &[String],
+            _cwd: Option<&str>,
+        ) -> Result<CommandOutput, String> {
+            if command == "gh" {
+                let _ = self.0.send(());
+                tokio::task::yield_now().await;
+            }
+            Ok(CommandOutput {
+                code: Some(0),
+                stdout: r#"[{"number":1,"title":"Crash","body":""}]"#.into(),
+                stderr: String::new(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_trigger_removed_while_github_answers_stays_removed() {
+        let store = Rc::new(Mem {
+            rows: RefCell::new(Vec::new()),
+        });
+        let mut trigger = new_trigger(NewTrigger {
+            project: "/p".into(),
+            kind: TriggerKind::NewIssue,
+            at: None,
+            hours: None,
+            text: None,
+            check: None,
+            max_rounds: None,
+            now: 0,
+        })
+        .unwrap();
+        trigger.primed = true;
+        store.save(&trigger).unwrap();
+        let starter = Rc::new(Starter {
+            fires: RefCell::new(Vec::new()),
+        });
+        let (asked, answering) = std::sync::mpsc::channel();
+        let service = TriggerService::new(TriggerOpts {
+            store: store.clone(),
+            goals: starter.clone(),
+            commands: Arc::new(RemovesTrigger(asked)),
+            now: Rc::new(|| 0),
+            initial_delay: None,
+            retry_busy: None,
+        });
+        let remove = async {
+            while answering.try_recv().is_err() {
+                tokio::task::yield_now().await;
+            }
+            store.rows.borrow_mut().clear();
+        };
+        let (ran, ()) = tokio::join!(service.run_now(&trigger), remove);
+        ran.unwrap();
+        assert!(store.rows.borrow().is_empty());
+        assert!(starter.fires.borrow().is_empty());
     }
 
     struct Quiet;

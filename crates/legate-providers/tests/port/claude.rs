@@ -97,6 +97,30 @@ fn claude_tool_yields_ordered_read_steps_then_the_answer() {
 }
 
 #[test]
+fn claude_init_carries_the_commands_and_skills_the_cli_lists() {
+    let adapter = ClaudeAdapter::new(None);
+    let events = adapter.parse_events(
+        &serde_json::json!({
+            "type": "system",
+            "subtype": "init",
+            "session_id": "sess-commands",
+            "cwd": "/work/example",
+            "model": "claude-opus-5-5",
+            "slash_commands": ["review", "superpowers:brainstorming"]
+        })
+        .to_string(),
+    );
+    assert_eq!(
+        events,
+        vec![AgentEvent::Init {
+            session_id: "sess-commands".into(),
+            model: Some("claude-opus-5-5".into()),
+            commands: vec!["review".into(), "superpowers:brainstorming".into()],
+        }]
+    );
+}
+
+#[test]
 fn claude_edit_and_write_steps_count_lines_from_the_tool_input() {
     let adapter = ClaudeAdapter::new(None);
     adapter.parse_events(

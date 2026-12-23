@@ -21,6 +21,7 @@ pub mod plan_review;
 pub mod rich_text;
 pub mod setup_seen;
 pub mod sidebar_cards;
+pub mod slash;
 pub mod terminal_bus;
 pub mod terminal_sleep;
 pub mod theme;

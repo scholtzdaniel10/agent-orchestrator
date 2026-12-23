@@ -123,6 +123,55 @@ impl Settings {
         self.write_model("leadEfforts", provider, effort)
     }
 
+    /// Every command and skill the plans' CLIs listed when they last ran the Lead, each once.
+    pub fn lead_commands(&self) -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        for provider in PROVIDERS {
+            for name in self.commands_of(provider) {
+                if !all.contains(&name) {
+                    all.push(name);
+                }
+            }
+        }
+        all
+    }
+
+    /// Remember the commands a plan's CLI lists. Writes only when the list changed.
+    pub fn set_lead_commands(
+        &mut self,
+        provider: ProviderId,
+        commands: &[String],
+    ) -> Result<(), SettingsError> {
+        if self.commands_of(provider) == commands {
+            return Ok(());
+        }
+        let mut lists = self
+            .data
+            .get("leadCommands")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        lists.insert(
+            provider.as_str().to_string(),
+            serde_json::to_value(commands)?,
+        );
+        self.data
+            .insert("leadCommands".to_string(), Value::Object(lists));
+        self.persist()
+    }
+
+    fn commands_of(&self, provider: ProviderId) -> Vec<String> {
+        self.data
+            .get("leadCommands")
+            .and_then(|lists| lists.get(provider.as_str()))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect()
+    }
+
     pub fn project(&self) -> Option<String> {
         match self.data.get("project").and_then(Value::as_str) {
             Some(value) if !value.is_empty() => Some(value.to_string()),

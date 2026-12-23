@@ -402,6 +402,7 @@ async fn drive(launch: JobLaunch) {
     let _ = launch.events.send(AgentEvent::Init {
         session_id: launch.job_id.clone(),
         model: Some(launch.model.clone()),
+        commands: Vec::new(),
     });
     let status = match drive_job(&launch).await {
         Ok(status) => status,
@@ -438,6 +439,10 @@ async fn drive(launch: JobLaunch) {
     publish_exit(&exit_tx, status);
 }
 
+/// Tool calls one local job may make. liteagent's own default (8) ends an ordinary edit early.
+const MAX_STEPS: usize = 24;
+const MAX_REPLY_TOKENS: u32 = 4096;
+
 async fn drive_job(launch: &JobLaunch) -> Result<ProcessExit, ModelError> {
     let big = launch
         .inner
@@ -464,7 +469,10 @@ async fn drive_job(launch: &JobLaunch) -> Result<ProcessExit, ModelError> {
         Arc::clone(&launch.stop),
         Arc::clone(&edits),
     );
-    let mut agent = liteagent::Agent::new(big, small, tools, DEFAULT_SYSTEM);
+    // A reply holds a whole written file, so its cap leaves room for one without filling the context.
+    let mut agent = liteagent::Agent::new(big, small, tools, DEFAULT_SYSTEM)
+        .with_max_steps(MAX_STEPS)
+        .with_n_predict((launch.num_ctx / 4).clamp(384, MAX_REPLY_TOKENS));
     let mut stream = agent.run_stream(launch.prompt.clone());
     let mut steps = StepMap::new(launch.cwd.clone(), edits);
     while let Some(item) = stream.next_event().await {
@@ -820,6 +828,7 @@ fn write_file_tool(root: PathBuf, edits: Arc<EditLedger>) -> Tool {
         object_schema(&[("path", string.clone()), ("text", string)]),
         move |args| write_file(&root, &args, &edits),
     )
+    .changing()
 }
 
 fn write_file(root: &Path, args: &Value, edits: &EditLedger) -> Result<String, String> {
@@ -859,6 +868,7 @@ fn shell_tool(root: PathBuf, stop: Arc<Stop>) -> Tool {
             Ok(run_shell(&root, command, &stop))
         },
     )
+    .changing()
 }
 
 fn run_shell(root: &Path, command: &str, stop: &Stop) -> String {
@@ -904,14 +914,13 @@ fn execute_shell(root: &Path, command: &str, stop: &Stop) -> String {
     let stderr = child.stderr.take();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let out = match stdout {
-            Some(pipe) => drain_capped(pipe, SHELL_OUTPUT_CAP.saturating_mul(4)),
-            None => Vec::new(),
-        };
-        let err = match stderr {
-            Some(pipe) => drain_capped(pipe, SHELL_OUTPUT_CAP.saturating_mul(4)),
-            None => Vec::new(),
-        };
+        let cap = SHELL_OUTPUT_CAP.saturating_mul(4);
+        // Both at once: a command that fills one pipe while we wait on the other never ends.
+        let errors = std::thread::spawn(move || {
+            stderr.map_or_else(Vec::new, |pipe| drain_capped(pipe, cap))
+        });
+        let out = stdout.map_or_else(Vec::new, |pipe| drain_capped(pipe, cap));
+        let err = errors.join().unwrap_or_default();
         let status = child.wait();
         let _ = tx.send((status, out, err));
     });
@@ -1343,4 +1352,20 @@ async fn openai_has_model(url: &str, model: &str) -> bool {
                     .is_some_and(|id| same_model(model, id))
             })
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_that_writes_a_lot_of_errors_still_ends() {
+        let dir = std::env::temp_dir();
+        #[cfg(windows)]
+        let command = "[Console]::Error.Write('e' * 300000); 'done'";
+        #[cfg(not(windows))]
+        let command = "head -c 300000 /dev/zero | tr '\\0' e >&2; echo done";
+        let out = execute_shell(&dir, command, &Stop::new());
+        assert!(out.starts_with("done"), "{}", &out[..out.len().min(80)]);
+    }
 }

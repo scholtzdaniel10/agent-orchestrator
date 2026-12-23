@@ -98,16 +98,13 @@ fn deliver(inner: &Rc<RefCell<Inner>>, id: String, data: String) {
         return;
     }
     let max = borrowed.max_buffered;
-    let next = format!(
-        "{}{data}",
-        borrowed.buffers.get(&id).map(String::as_str).unwrap_or("")
-    );
-    let stored = if next.chars().count() > max {
-        tail(&next, max)
-    } else {
-        next
-    };
-    borrowed.buffers.insert(id, stored);
+    let buffer = borrowed.buffers.entry(id).or_default();
+    buffer.push_str(&data);
+    // Trimmed only once it is twice the cap, so a busy hidden terminal does not copy its whole
+    // buffer for every chunk; `attach` cuts it to the cap.
+    if buffer.len() > max.saturating_mul(2) {
+        *buffer = tail(buffer, max);
+    }
 }
 
 fn tail(text: &str, max: usize) -> String {
@@ -135,7 +132,12 @@ impl TerminalBus {
                 sink: Rc::clone(&boxed),
             },
         );
-        let buffered = inner.buffers.remove(id).filter(|text| !text.is_empty());
+        let max = inner.max_buffered;
+        let buffered = inner
+            .buffers
+            .remove(id)
+            .filter(|text| !text.is_empty())
+            .map(|text| tail(&text, max));
         drop(inner);
         if let Some(buffered) = buffered
             && let Some(callback) = boxed.borrow_mut().as_mut()

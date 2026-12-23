@@ -1895,6 +1895,15 @@ textarea {
   letter-spacing: 0;
 }
 
+.slash-list {
+  padding: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.slash-list [aria-selected='true'] {
+  background: var(--raised);
+}
+
 .composer textarea::placeholder {
   color: var(--muted);
 }
@@ -8264,6 +8273,10 @@ label,
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--deep);
+}
+
+.file-pane[hidden] {
+  display: none;
 }
 
 .file-pane .files-preview-head {

@@ -44,12 +44,32 @@ pub struct LeadOpts {
     pub model_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
     /// The Lead's effort for a plan, when the person chose one.
     pub effort_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
+    /// Told the commands and skills a plan's CLI listed when a turn started.
+    pub commands_seen: Option<CommandsSeen>,
     pub plan_check: Option<Rc<dyn PlanCheck>>,
     /// The context note for a project path, added to every turn's starting note.
     pub context_for: Option<legate_core::ContextFor>,
     /// Legate is still building the proof (running the checks) for this change.
     pub proving: Option<Proving>,
 }
+
+/// Whether a message starts with a command such as `/review`. CLIs only run a command that leads
+/// the prompt, so Legate's own notes go after it. A path (`/etc/hosts`) is not a command.
+pub(crate) fn starts_with_command(text: &str) -> bool {
+    text.strip_prefix('/')
+        .and_then(|rest| {
+            rest.split_whitespace()
+                .next()
+                .filter(|word| rest.starts_with(word))
+        })
+        .is_some_and(|word| {
+            word.chars()
+                .all(|ch| ch.is_alphanumeric() || matches!(ch, '-' | '_' | ':' | '.'))
+        })
+}
+
+/// Receives the commands and skills a plan's CLI lists.
+pub type CommandsSeen = Rc<dyn Fn(ProviderId, &[String])>;
 
 struct Pending {
     chat_id: String,
@@ -118,6 +138,7 @@ pub struct Lead {
     now: Rc<dyn Fn() -> i64>,
     model_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
     effort_for: Option<Rc<dyn Fn(ProviderId) -> Option<String>>>,
+    commands_seen: Option<CommandsSeen>,
     plan_check: Option<Rc<dyn PlanCheck>>,
     context_for: Option<legate_core::ContextFor>,
     proving: Option<Proving>,
@@ -155,6 +176,7 @@ impl Lead {
                 .unwrap_or_else(|| Rc::new(crate::goals::system_now)),
             model_for: opts.model_for,
             effort_for: opts.effort_for,
+            commands_seen: opts.commands_seen,
             plan_check: opts.plan_check,
             context_for: opts.context_for,
             proving: opts.proving,
@@ -209,6 +231,7 @@ impl Lead {
                 now: Some(self.now.clone()),
                 model_for: self.model_for.clone(),
                 effort_for: self.effort_for.clone(),
+                commands_seen: self.commands_seen.clone(),
                 plan_check: self.plan_check.clone(),
                 context_for: self.context_for.clone(),
                 proving: self.proving.clone(),
@@ -1082,6 +1105,8 @@ impl Lead {
                 resume: Some(session),
                 prompt: if line.is_empty() {
                     text.to_string()
+                } else if starts_with_command(text) {
+                    format!("{text}\n\n{line}")
                 } else {
                     format!("{line}\n\n{text}")
                 },
@@ -1091,7 +1116,13 @@ impl Lead {
         let Some(provider) = self.choose_provider()? else {
             return Ok(None);
         };
-        let prompt = if line.is_empty() {
+        let prompt = if starts_with_command(text) {
+            [text, LEAD_INSTRUCTIONS, line.as_str()]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        } else if line.is_empty() {
             format!("{LEAD_INSTRUCTIONS}\n\nUser request:\n{text}")
         } else {
             format!("{LEAD_INSTRUCTIONS}\n\n{line}\n\nUser request:\n{text}")
@@ -1334,7 +1365,13 @@ impl Lead {
                 legate_core::AgentEvent::Init {
                     session_id: id,
                     model,
+                    commands,
                 } => {
+                    if !commands.is_empty()
+                        && let Some(seen) = &self.commands_seen
+                    {
+                        seen(plan.provider, &commands);
+                    }
                     session_id = Some(id.clone());
                     {
                         let mut state = self.state.borrow_mut();

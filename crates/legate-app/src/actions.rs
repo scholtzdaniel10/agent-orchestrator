@@ -16,8 +16,8 @@ use legate_git::{
     require_hash,
 };
 use legate_lead::{
-    Firing, Goal, GoalSource, LeadError, NewGoal, NewTrigger, PlannedJob, QuickJob, Trigger,
-    fresh_firings, github_facts, is_scheduled, is_trigger_kind, new_trigger,
+    Goal, LeadError, NewGoal, NewTrigger, PlannedJob, QuickJob, Trigger, is_scheduled,
+    is_trigger_kind, new_trigger,
 };
 use legate_pty::{OpenOptions, ShellOptions};
 use legate_router::{SubmitAccess, SubmitExtra, system_now_ms};
@@ -1331,11 +1331,11 @@ impl World {
         }
         if !is_scheduled(trigger.kind) {
             let triggers = Rc::clone(&self.triggers);
-            let goals = Rc::clone(&self.goals);
-            let store = Rc::clone(&self.store);
-            let project = trigger.project.clone();
+            let trigger = trigger.clone();
             tokio::task::spawn_local(async move {
-                force_github(&store, &triggers, &goals, &project).await;
+                if let Err(err) = triggers.run_now(&trigger).await {
+                    tracing::error!("{err}");
+                }
             });
         }
         ready(Ok(trigger))
@@ -1369,18 +1369,8 @@ impl World {
         let Some(trigger) = self.find_trigger(&id) else {
             return fail("unknown trigger");
         };
-        let goals = Rc::clone(&self.goals);
         let triggers = Rc::clone(&self.triggers);
-        let store = Rc::clone(&self.store);
-        Box::pin(async move {
-            if is_scheduled(trigger.kind) {
-                fire_one(&triggers, &goals, trigger, None).await;
-            } else {
-                let project = trigger.project.clone();
-                force_github(&store, &triggers, &goals, &project).await;
-            }
-            Ok(())
-        })
+        Box::pin(async move { triggers.run_now(&trigger).await.map_err(lead_err) })
     }
 
     fn triggers_here(&self) -> Vec<Trigger> {
@@ -1661,6 +1651,11 @@ impl World {
             Ok(()) => ready(Ok(())),
             Err(err) => ready(Err(AppError::message(err.to_string()))),
         }
+    }
+
+    /// The commands and skills the Lead's CLIs listed when they last ran.
+    pub fn lead_commands(&self) -> Task<Vec<String>> {
+        ready(Ok(self.settings.borrow().lead_commands()))
     }
 
     pub fn get_lead_effort(&self, provider: ProviderId) -> Task<Option<String>> {
@@ -2415,89 +2410,5 @@ impl SetupHold {
             .with_codex(std::sync::Arc::new(legate_lead::ProviderSetup(self.codex)))
             .status()
             .await
-    }
-}
-
-async fn fire_one(
-    triggers: &legate_lead::TriggerService,
-    goals: &Rc<legate_lead::Goals>,
-    mut trigger: Trigger,
-    firing: Option<Firing>,
-) {
-    let text = firing
-        .as_ref()
-        .map(|item| item.text.clone())
-        .unwrap_or_else(|| trigger.text.clone());
-    trigger.last_fired = Some(system_now_ms());
-    trigger.last_error = None;
-    let _ = triggers.save(&trigger);
-    let source = GoalSource {
-        id: trigger.id.clone(),
-        label: if is_scheduled(trigger.kind) {
-            match trigger.kind {
-                legate_lead::TriggerKind::Daily => {
-                    format!("Every day at {}", trigger.at.as_deref().unwrap_or("?"))
-                }
-                _ => format!("Every {} hours", trigger.hours.unwrap_or(24)),
-            }
-        } else {
-            "GitHub".to_string()
-        },
-    };
-    if let Err(err) = goals
-        .create(NewGoal {
-            project: trigger.project.clone(),
-            text,
-            check: trigger.check.clone(),
-            max_rounds: Some(trigger.max_rounds as f64),
-            quick: None,
-            source: Some(source),
-        })
-        .await
-    {
-        trigger.last_error = Some(err.to_string());
-        let _ = triggers.save(&trigger);
-    }
-}
-
-async fn force_github(
-    store: &Rc<legate_store::Store>,
-    triggers: &Rc<legate_lead::TriggerService>,
-    goals: &Rc<legate_lead::Goals>,
-    project: &str,
-) {
-    let Ok(raw) = store.triggers() else {
-        return;
-    };
-    let list = raw
-        .into_iter()
-        .filter_map(|item| crate::session::stored_trigger(&item))
-        .filter(|trigger| {
-            trigger.project == project && trigger.enabled && !is_scheduled(trigger.kind)
-        })
-        .collect::<Vec<_>>();
-    if list.is_empty() {
-        return;
-    }
-    let kinds = list.iter().map(|trigger| trigger.kind).collect::<Vec<_>>();
-    let facts = match github_facts(&legate_lead::SystemCommand, project, &kinds).await {
-        Ok(facts) => facts,
-        Err(err) => {
-            for mut trigger in list {
-                trigger.last_error = Some(err.clone());
-                let _ = triggers.save(&trigger);
-            }
-            return;
-        }
-    };
-    for mut trigger in list {
-        let (fire, seen) = fresh_firings(&trigger, &facts);
-        trigger.seen = seen;
-        trigger.primed = true;
-        trigger.last_error = None;
-        let _ = triggers.save(&trigger);
-        if let Some(first) = fire.into_iter().next() {
-            fire_one(triggers, goals, trigger, Some(first)).await;
-        }
     }
 }

@@ -229,6 +229,18 @@ pub(crate) async fn spawn_raw(
             return RawOut::fail(&err.to_string());
         }
         Err(_) => {
+            // Git's helpers (a hook, git-remote-https) outlive it and can keep index.lock.
+            #[cfg(windows)]
+            if let Some(pid) = child.id() {
+                let _ = Command::new("taskkill")
+                    .args(["/pid", &pid.to_string(), "/T", "/F"])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .creation_flags(0x0800_0000)
+                    .status()
+                    .await;
+            }
             let _ = child.kill().await;
             let _ = child.wait().await;
             out_handle.abort();

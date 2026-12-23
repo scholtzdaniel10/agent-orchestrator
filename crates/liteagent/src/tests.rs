@@ -349,6 +349,37 @@ async fn repeated_call_is_not_executed_twice() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_can_be_read_again_after_it_was_written() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "old").unwrap();
+    let read = j_tool("r", "read_file", r#"{"path": "a.txt"}"#);
+    let write = j_tool("w", "write_note", r#"{"path": "a.txt", "text": "new"}"#);
+    let done = j_final("d", "checked");
+    let fake = FakeServer::llama(&[&read, &write, &read, &done]).await;
+    let mut agent = Agent::new(
+        Backend::llama(fake.url()),
+        None,
+        default_tools(dir.path()),
+        DEFAULT_SYSTEM,
+    );
+    let outcome = agent.run("change a.txt").await.unwrap();
+    assert_eq!(outcome.answer.as_deref(), Some("checked"));
+    assert_eq!(outcome.stats.repeats, 0);
+}
+
+#[test]
+fn calculator_overflow_is_an_error_not_a_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    let tools = default_tools(dir.path());
+    let calculator = tools.iter().find(|tool| tool.name == "calculator").unwrap();
+    for op in ["//", "%"] {
+        let expression = format!("(0-9223372036854775807-1) {op} (0-1)");
+        let result = calculator.call(&json!({ "expression": expression }));
+        assert!(result.contains("overflow"), "{result}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ollama_is_append_only_and_skips_prefix_store() {
     let calc = j_calc("compute", "2340*0.175");
     let done = j_final("done", "409.5");

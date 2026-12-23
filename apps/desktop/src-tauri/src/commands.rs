@@ -960,6 +960,11 @@ pub async fn list_efforts(
 }
 
 #[tauri::command]
+pub async fn lead_commands(shell: State<'_, Shell>) -> Result<Vec<String>, String> {
+    shell.backend()?.lead_commands().await.map_err(err_string)
+}
+
+#[tauri::command]
 pub async fn get_lead_effort(
     shell: State<'_, Shell>,
     provider: ProviderId,
@@ -1607,7 +1612,7 @@ pub async fn open_file(
         .resolve_file(r#where, path)
         .await
         .map_err(err_string)?;
-    windows::open_path(&app, &absolute)
+    windows::open_file(&app, &absolute)
 }
 
 #[tauri::command]

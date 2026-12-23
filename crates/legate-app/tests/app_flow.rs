@@ -320,6 +320,25 @@ async fn switching_projects_keeps_a_running_job_in_its_original_project() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_lead_offers_the_commands_its_clis_listed_before() {
+    let fixture = Fixture::new();
+    fixture.write_settings("http://127.0.0.1:9");
+    let path = fixture.data.join("settings.json");
+    let mut raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    raw["leadCommands"] = json!({
+        "claude": ["review", "superpowers:brainstorming"],
+        "cursor": ["review", "tidy"]
+    });
+    std::fs::write(&path, serde_json::to_string_pretty(&raw).unwrap()).unwrap();
+    let app = AppHandle::start(fixture.options()).await.expect("start");
+    assert_eq!(
+        app.lead_commands().await.expect("commands"),
+        vec!["review", "superpowers:brainstorming", "tidy"]
+    );
+    app.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn lead_chat_to_local_streams_messages() {
     let server = serve(false).await;
     let fixture = Fixture::new();

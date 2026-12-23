@@ -78,7 +78,8 @@ pub fn default_tools(workdir: impl AsRef<Path>) -> Vec<Tool> {
                     .ok_or_else(|| "bad arguments: text must be a string".to_string())?;
                 Ok(write_note(&root, path, text))
             },
-        ),
+        )
+        .changing(),
     ]
 }
 
@@ -267,7 +268,9 @@ fn floor_div(a: Num, b: Num) -> std::result::Result<Num, String> {
             if y == 0 {
                 return Err("division by zero".to_string());
             }
-            Ok(Num::Int(x.div_euclid(y)))
+            x.checked_div_euclid(y)
+                .map(Num::Int)
+                .ok_or_else(|| "overflow".to_string())
         }
         (x, y) => {
             let d = y.as_f64();
@@ -285,7 +288,9 @@ fn modulo(a: Num, b: Num) -> std::result::Result<Num, String> {
             if y == 0 {
                 return Err("division by zero".to_string());
             }
-            Ok(Num::Int(x.rem_euclid(y)))
+            x.checked_rem_euclid(y)
+                .map(Num::Int)
+                .ok_or_else(|| "overflow".to_string())
         }
         (x, y) => {
             let d = y.as_f64();

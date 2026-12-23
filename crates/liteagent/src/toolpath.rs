@@ -25,6 +25,8 @@ pub struct Tool {
     pub description: String,
     /// JSON schema of the arguments object.
     pub params: Value,
+    /// Whether a call can change what other tools return, such as writing a file.
+    pub changes: bool,
     func: Arc<dyn Fn(Value) -> std::result::Result<String, String> + Send + Sync>,
 }
 
@@ -34,6 +36,7 @@ impl Clone for Tool {
             name: self.name.clone(),
             description: self.description.clone(),
             params: self.params.clone(),
+            changes: self.changes,
             func: Arc::clone(&self.func),
         }
     }
@@ -65,8 +68,15 @@ impl Tool {
             name: name.into(),
             description: description.into(),
             params,
+            changes: false,
             func: Arc::new(func),
         }
+    }
+
+    /// Mark a tool that changes things, so earlier results are asked for again after it runs.
+    pub fn changing(mut self) -> Self {
+        self.changes = true;
+        self
     }
 
     /// Run the tool. Unknown arguments and thrown errors become `error: ...`

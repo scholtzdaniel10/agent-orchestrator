@@ -99,6 +99,35 @@ pub fn pick_folder(app: &tauri::AppHandle) -> Option<String> {
         .and_then(file_path_string)
 }
 
+/// Files Windows runs, rather than opens, when asked to open them.
+const RUNS_WHEN_OPENED: [&str; 19] = [
+    "bat", "cmd", "com", "cpl", "exe", "hta", "jar", "jse", "lnk", "msc", "msi", "msp", "pif",
+    "reg", "scr", "url", "vbe", "vbs", "wsf",
+];
+
+fn runs_when_opened(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            RUNS_WHEN_OPENED
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(ext))
+        })
+}
+
+/// Open a project file in its own app. One that would run instead, which a cloned repo or an
+/// agent may have put there, is shown in its folder.
+pub fn open_file(app: &tauri::AppHandle, path: &str) -> Result<(), String> {
+    if runs_when_opened(path) {
+        return app
+            .opener()
+            .reveal_item_in_dir(path)
+            .map_err(|err| err.to_string());
+    }
+    open_path(app, path)
+}
+
 pub fn open_path(app: &tauri::AppHandle, path: &str) -> Result<(), String> {
     app.opener()
         .open_path(path, None::<&str>)
@@ -356,7 +385,17 @@ pub fn close_terminal_window(app: &tauri::AppHandle, shell: &Shell, id: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::dev_page_url;
+    use super::{dev_page_url, runs_when_opened};
+
+    #[test]
+    fn programs_and_scripts_are_not_opened() {
+        for path in ["C:\\p\\setup.EXE", "C:\\p\\a.b\\run.bat", "/p/x.vbs"] {
+            assert!(runs_when_opened(path), "{path}");
+        }
+        for path in ["C:\\p\\main.rs", "C:\\p\\exe", "/p/README.md"] {
+            assert!(!runs_when_opened(path), "{path}");
+        }
+    }
 
     #[test]
     fn new_windows_use_the_dev_server_the_app_started_with() {

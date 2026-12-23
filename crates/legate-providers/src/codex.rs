@@ -392,6 +392,7 @@ fn parse_line(line: &str, state: &mut ParseState) -> Vec<AgentEvent> {
             vec![AgentEvent::Init {
                 session_id: id.into(),
                 model: None,
+                commands: Vec::new(),
             }]
         }
         "turn.completed" => {

@@ -128,6 +128,10 @@ pub fn Workers(
         plan_on.set(false);
     }
     let file_view = open_file.clone().filter(|_| file_on());
+    // Unsaved edits live in the editor, so it stays in the page, hidden, while another tab shows.
+    let file_kept = open_file.clone().filter(|file| {
+        file_on() || store.editor_dirty.read().as_deref() == Some(file.path.as_str())
+    });
     let open_plan = store.open_plan.read().clone();
     if let Some((_, nonce)) = open_plan.as_ref()
         && seen_plan() != Some(*nonce)
@@ -544,8 +548,8 @@ pub fn Workers(
                     on_close: Callback::new(move |_| viewing.set(None)),
                 }
             }
-            if let Some(file) = file_view.clone() {
-                section { class: "file-pane", aria_label: "{file.path}",
+            if let Some(file) = file_kept {
+                section { class: "file-pane", aria_label: "{file.path}", hidden: !file_on(),
                     for item in [file.clone()] {
                         FilePreview {
                             key: "{item.place.clone().unwrap_or_default()}:{item.path}",

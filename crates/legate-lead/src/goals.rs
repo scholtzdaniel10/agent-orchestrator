@@ -217,6 +217,8 @@ pub struct Goals {
     on_update: Option<GoalListener>,
     now: Rc<dyn Fn() -> i64>,
     finishing: std::cell::RefCell<HashSet<String>>,
+    /// Goals this process is planning, so [`Goals::resume`] leaves them alone.
+    planning: std::cell::RefCell<HashSet<String>>,
     this: Weak<Goals>,
 }
 
@@ -249,6 +251,7 @@ impl Goals {
             on_update: deps.on_update,
             now: deps.now.unwrap_or_else(|| Rc::new(system_now)),
             finishing: std::cell::RefCell::new(HashSet::new()),
+            planning: std::cell::RefCell::new(HashSet::new()),
             this: this.clone(),
         })
     }
@@ -460,8 +463,15 @@ impl Goals {
         Ok(())
     }
 
+    /// Pick up a project's goals after Legate restarts. A project opened again while its goal is
+    /// still being planned or checked here is left to finish.
     pub fn resume(&self, project: &str) -> Result<(), LeadError> {
         for mut goal in self.list(project)? {
+            if self.planning.borrow().contains(&goal.id)
+                || self.finishing.borrow().contains(&goal.id)
+            {
+                continue;
+            }
             if goal.status == GoalStatus::Running {
                 self.on_job(None, Some(&goal.id))?;
             } else if matches!(goal.status, GoalStatus::Planning | GoalStatus::Checking) {
@@ -480,8 +490,10 @@ impl Goals {
         let Some(this) = self.this.upgrade() else {
             return;
         };
+        self.planning.borrow_mut().insert(id.clone());
         tokio::task::spawn_local(async move {
             this.plan(&id).await;
+            this.planning.borrow_mut().remove(&id);
         });
     }
 
@@ -508,7 +520,9 @@ impl Goals {
         let text = match self.planner.plan(&goal, &folder, &prompt).await {
             Ok(text) => text,
             Err(err) => {
-                if let Ok(mut fresh) = self.require(id) {
+                if let Ok(mut fresh) = self.require(id)
+                    && fresh.status == GoalStatus::Planning
+                {
                     fresh.status = GoalStatus::Waiting;
                     fresh.question = Some(format!("The lead could not plan: {err}. Try again?"));
                     let _ = self.save(&mut fresh);
@@ -649,6 +663,10 @@ impl Goals {
                 .problems
                 .push(format!("Could not save the integrated changes: {err}")),
         }
+        // Stopped while its work was folded in: the work is kept, the goal stays stopped.
+        if self.require(id)?.status != GoalStatus::Running {
+            return Ok(());
+        }
         if goal.check.is_some() {
             goal.status = GoalStatus::Checking;
             if let Some(stored) = goal.rounds.last_mut() {
@@ -660,6 +678,9 @@ impl Goals {
                 Ok(result) => result,
                 Err(err) => (None, err),
             };
+            if self.require(id)?.status != GoalStatus::Checking {
+                return Ok(());
+            }
             round.check = Some(GoalCheck {
                 code: result.0,
                 output: ellipsis_tail(&result.1, OUTPUT_TAIL),
@@ -1136,7 +1157,18 @@ mod tests {
         }
     }
 
+    /// Something the person does while a plan or a check runs.
+    type During = Rc<RefCell<Option<Box<dyn FnOnce()>>>>;
+
+    fn run_during(during: &During) {
+        let action = during.borrow_mut().take();
+        if let Some(action) = action {
+            action();
+        }
+    }
+
     struct Planner {
+        during: During,
         replies: RefCell<Vec<String>>,
         plans: RefCell<Vec<String>>,
     }
@@ -1145,6 +1177,7 @@ mod tests {
     impl super::GoalPlanner for Planner {
         async fn plan(&self, _goal: &Goal, _folder: &str, prompt: &str) -> Result<String, String> {
             self.plans.borrow_mut().push(prompt.to_string());
+            run_during(&self.during);
             self.replies
                 .borrow_mut()
                 .pop()
@@ -1153,6 +1186,7 @@ mod tests {
     }
 
     struct Checks {
+        during: During,
         checks: RefCell<Vec<(Option<i32>, String)>>,
     }
 
@@ -1163,6 +1197,7 @@ mod tests {
             _command: &str,
             _folder: &str,
         ) -> Result<(Option<i32>, String), String> {
+            run_during(&self.during);
             Ok(self
                 .checks
                 .borrow_mut()
@@ -1179,6 +1214,7 @@ mod tests {
         submitted: Submitted,
         trees: Rc<Trees>,
         planner: Rc<Planner>,
+        during: During,
     }
 
     fn drive(fut: impl std::future::Future<Output = ()> + 'static) {
@@ -1243,7 +1279,9 @@ mod tests {
             apply_fails: std::cell::Cell::new(false),
             commit_fails: std::cell::Cell::new(false),
         });
+        let during = During::default();
         let planner = Rc::new(Planner {
+            during: Rc::clone(&during),
             replies: RefCell::new(replies),
             plans: RefCell::new(Vec::new()),
         });
@@ -1278,6 +1316,7 @@ mod tests {
             },
             planner: planner.clone(),
             checks: Rc::new(Checks {
+                during: Rc::clone(&during),
                 checks: RefCell::new({
                     let mut rows = checks;
                     rows.reverse();
@@ -1295,6 +1334,7 @@ mod tests {
             submitted,
             trees,
             planner,
+            during,
         }
     }
 
@@ -1800,6 +1840,69 @@ mod tests {
             let stored = h.goals.get(&goal.id).unwrap().unwrap();
             assert!(stored.rounds[0].problems[0].contains("boom"));
             assert!(plan_prompt(&stored).contains("problem: one: boom"));
+        });
+    }
+
+    fn checked_goal() -> NewGoal {
+        NewGoal {
+            project: "/p".into(),
+            text: "Goal".into(),
+            check: Some("make".into()),
+            max_rounds: None,
+            quick: None,
+            source: None,
+        }
+    }
+
+    #[test]
+    fn a_goal_stopped_while_its_check_runs_stays_stopped() {
+        drive(async {
+            let h = harness(
+                vec![jobs_json("one", "edit"), jobs_json("two", "edit")],
+                vec![(Some(1), "x".into())],
+                JobAccess::Full,
+            );
+            let goal = h.goals.create(checked_goal()).await.unwrap();
+            flush().await;
+            h.goals.approve(&goal.id, None).unwrap();
+            let (goals, id) = (Rc::clone(&h.goals), goal.id.clone());
+            *h.during.borrow_mut() = Some(Box::new(move || {
+                goals.stop(&id).unwrap();
+            }));
+            finish(&h, "job-1", JobStatus::Done, None);
+            flush().await;
+            let stored = h.goals.get(&goal.id).unwrap().unwrap();
+            assert_eq!(stored.status, GoalStatus::Stopped);
+            assert_eq!(h.planner.plans.borrow().len(), 1);
+        });
+    }
+
+    #[test]
+    fn a_goal_stopped_while_a_failing_planner_runs_stays_stopped() {
+        drive(async {
+            let h = harness(Vec::new(), Vec::new(), JobAccess::Full);
+            let goal = h.goals.create(checked_goal()).await.unwrap();
+            let (goals, id) = (Rc::clone(&h.goals), goal.id.clone());
+            *h.during.borrow_mut() = Some(Box::new(move || {
+                goals.stop(&id).unwrap();
+            }));
+            flush().await;
+            let stored = h.goals.get(&goal.id).unwrap().unwrap();
+            assert_eq!(stored.status, GoalStatus::Stopped);
+        });
+    }
+
+    #[test]
+    fn opening_the_project_again_does_not_interrupt_a_goal_being_planned() {
+        drive(async {
+            let h = harness(vec![jobs_json("one", "edit")], Vec::new(), JobAccess::Full);
+            let goal = h.goals.create(checked_goal()).await.unwrap();
+            let goals = Rc::clone(&h.goals);
+            *h.during.borrow_mut() = Some(Box::new(move || goals.resume("/p").unwrap()));
+            flush().await;
+            let stored = h.goals.get(&goal.id).unwrap().unwrap();
+            assert_eq!(stored.question, None);
+            assert!(stored.proposal.is_some());
         });
     }
 }

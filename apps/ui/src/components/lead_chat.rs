@@ -20,6 +20,7 @@ use super::star::{RayBurst, Star};
 use crate::api;
 use crate::logic::job_steps::{edited_files_summary, latest_step_title};
 use crate::logic::lead_queue::{self, Queued, QueuedImage};
+use crate::logic::slash;
 use crate::state::{self, use_store};
 
 #[component]
@@ -254,6 +255,40 @@ pub fn LeadChat(
         {
             search_target.set(None);
         }
+    });
+
+    // The commands the CLIs list, asked for again after each reply: a turn is when they are told.
+    let replying = use_memo(move || {
+        live.read().iter().any(|message| {
+            message.role == LeadRole::Lead && message.status == LeadStatus::Streaming
+        })
+    });
+    let commands = use_resource(move || {
+        let _ = replying();
+        async move { api::lead_commands().await.unwrap_or_default() }
+    });
+    let mut slash_at = use_signal(|| 0usize);
+    let mut slash_closed = use_signal(|| false);
+    let slash_names: Vec<String> = if slash_closed() {
+        Vec::new()
+    } else {
+        slash::matches(
+            &draft.read(),
+            commands.read().as_deref().unwrap_or_default(),
+        )
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+    };
+    let slash_open = !slash_names.is_empty();
+    let slash_index = slash_at().min(slash_names.len().saturating_sub(1));
+    let pick_command = Callback::new(move |name: String| {
+        let text = slash::pick(&name);
+        if let Some(project) = store.project.peek().as_ref() {
+            crate::logic::project_workspace::write(&project.path, "draft", &text);
+        }
+        draft.set(text);
+        slash_at.set(0);
     });
 
     let direct = mode_live();
@@ -663,8 +698,31 @@ pub fn LeadChat(
                             }
                         }
                     }
+                    if slash_open {
+                        div { id: "slash-list", class: "slash-list", role: "listbox", aria_label: "Commands",
+                            for (index, name) in slash_names.iter().cloned().enumerate() {
+                                div {
+                                    key: "{name}",
+                                    id: "slash-{index}",
+                                    class: "side-menu-item",
+                                    role: "option",
+                                    aria_selected: if index == slash_index { "true" } else { "false" },
+                                    // Keeps the caret in the message box.
+                                    onmousedown: move |event| event.prevent_default(),
+                                    onclick: {
+                                        let name = name.clone();
+                                        move |_| pick_command.call(name.clone())
+                                    },
+                                    "/{name}"
+                                }
+                            }
+                        }
+                    }
                     textarea {
                         id: "lead-input",
+                        aria_autocomplete: "list",
+                        aria_controls: if slash_open { "slash-list" } else { "" },
+                        aria_activedescendant: if slash_open { "slash-{slash_index}" } else { "" },
                         disabled: read_only,
                         onpaste: move |event| {
                             // Pictures in the clipboard (a screenshot, a copied image) are
@@ -688,10 +746,25 @@ pub fn LeadChat(
                                 crate::logic::project_workspace::write(&project.path, "draft", &text);
                             }
                             draft.set(text);
+                            slash_at.set(0);
+                            slash_closed.set(false);
                         },
                         onkeydown: {
                             let composer = composer.clone();
                             move |event| {
+                                if slash_open && event.modifiers().is_empty() {
+                                    let count = slash_names.len();
+                                    match event.key() {
+                                        Key::ArrowDown => slash_at.set((slash_index + 1) % count),
+                                        Key::ArrowUp => slash_at.set((slash_index + count - 1) % count),
+                                        Key::Enter | Key::Tab => pick_command.call(slash_names[slash_index].clone()),
+                                        Key::Escape => slash_closed.set(true),
+                                        _ => return,
+                                    }
+                                    event.prevent_default();
+                                    event.stop_propagation();
+                                    return;
+                                }
                                 if event.key() == Key::Enter && event.modifiers().contains(Modifiers::CONTROL) {
                                     event.prevent_default();
                                     if needs_confirm { large_asking.set(true); } else { launch_send(&composer, lead_streaming); }
