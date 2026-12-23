@@ -26,6 +26,7 @@ impl Shell {
     pub fn boot() -> Self {
         let options = AppOptions {
             data_dir: Some(app_data_dir(None)),
+            quick_start: true,
             ..AppOptions::default()
         };
         let runtime = tokio::runtime::Builder::new_current_thread()

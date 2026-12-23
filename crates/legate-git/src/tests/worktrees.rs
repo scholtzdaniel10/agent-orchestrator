@@ -186,6 +186,18 @@ async fn create_makes_a_worktree_and_the_same_job_returns_it() {
 }
 
 #[tokio::test]
+async fn worktrees_for_several_jobs_can_be_made_at_once() {
+    let (temp, project, wt) = crate::test_support::temp_project();
+    let _keep = temp;
+    let trees = Worktrees::new(&wt);
+    let ids: Vec<String> = (0..8).map(|n| format!("abcdef0{n}-0000")).collect();
+    let made = futures::future::join_all(ids.iter().map(|id| trees.create(&project, id, None)));
+    for tree in made.await {
+        assert!(tree.unwrap().path.join("notes.txt").exists());
+    }
+}
+
+#[tokio::test]
 async fn create_rejects_a_repository_that_has_no_commits_yet() {
     let temp = Temp::new();
     let project = temp.path().join("empty-repo");

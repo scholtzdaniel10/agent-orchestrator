@@ -48,7 +48,7 @@
     }
   },
   "defaultRestHours": 5,
-  "maxParallel": 3,
+  "maxParallel": 6,
   "pace": {
     "weight": 1.5,
     "min": 0.5,

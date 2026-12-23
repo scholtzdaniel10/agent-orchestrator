@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 pub struct AppOptions {
     /// Database and settings folder. `None` is `%APPDATA%\Legate` (or `LEGATE_DATA`).
     pub data_dir: Option<PathBuf>,
+    /// Open on what the last start knew about the plans, and check them in the background.
+    /// Without it, starting waits for every CLI to answer.
+    pub quick_start: bool,
     /// Project to open, saved into settings when it is a folder.
     pub project: Option<PathBuf>,
     /// Worktree root. `None` is `ORCH_WORKTREES` or `~/.orchestrator/wt`.

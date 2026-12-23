@@ -124,21 +124,20 @@ impl Worktrees {
     ) -> Result<WorktreeLoc, GitError> {
         let base = base.unwrap_or("HEAD");
         let located = self.locate(&id_from_job(job_id)?)?;
-        let about = self.info(project).await;
-        if !about.is_repo {
+        let inside = strings(&["rev-parse", "--is-inside-work-tree"]);
+        let head = strings(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
+        let (inside, exists, head) = tokio::join!(
+            git_ok(&inside, project),
+            self.branch_exists(project, &located.branch),
+            git_ok(&head, project),
+        );
+        if !inside.is_ok_and(|text| text.trim() == "true") {
             return Err(GitError::new("not a git repository"));
         }
-        if located.path.exists() || self.branch_exists(project, &located.branch).await {
+        if located.path.exists() || exists {
             return Ok(located);
         }
-        if base == "HEAD"
-            && git_ok(
-                &strings(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]),
-                project,
-            )
-            .await
-            .is_err()
-        {
+        if base == "HEAD" && head.is_err() {
             let name = project
                 .file_name()
                 .map(git_os)

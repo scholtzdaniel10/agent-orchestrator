@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
+use crate::api::PlanState;
 use crate::types::{
     CursorModels, DEFAULT_LOCAL_MODEL, DEFAULT_LOCAL_NUM_CTX, DEFAULT_LOCAL_URL, JobAccess,
     LOCAL_NUM_CTX_MAX, LOCAL_NUM_CTX_MIN, LargeChats, LeadMode, PROVIDERS, Prefs, ProviderId,
@@ -157,6 +158,24 @@ impl Settings {
         );
         self.data
             .insert("leadCommands".to_string(), Value::Object(lists));
+        self.persist()
+    }
+
+    /// What the last check of the plans found. Empty before the first one.
+    pub fn plan_checks(&self) -> Vec<PlanState> {
+        self.data
+            .get("planChecks")
+            .and_then(|checks| serde_json::from_value(checks.clone()).ok())
+            .unwrap_or_default()
+    }
+
+    /// Remember what a check of the plans found. Writes only when it changed.
+    pub fn set_plan_checks(&mut self, checks: &[PlanState]) -> Result<(), SettingsError> {
+        if self.plan_checks() == checks {
+            return Ok(());
+        }
+        self.data
+            .insert("planChecks".to_string(), serde_json::to_value(checks)?);
         self.persist()
     }
 

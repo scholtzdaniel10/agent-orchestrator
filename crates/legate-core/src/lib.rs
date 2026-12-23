@@ -24,7 +24,7 @@ mod util;
 
 pub use api::{
     BranchStatus, BuiltInSkill, FileContent, FileEntry, FileList, FileStatus, FoundSkill, GivenTo,
-    PlanProblem, PlanStatus, PlanWindow, SkillFolderReport, SkillsState,
+    PlanProblem, PlanState, PlanStatus, PlanWindow, SkillFolderReport, SkillsState,
 };
 pub use computer::{
     ComputerPrefs, ComputerUse, MAX_SCREENS_LIMIT, PersonInput, ScreenDriver, ScreenInfo,

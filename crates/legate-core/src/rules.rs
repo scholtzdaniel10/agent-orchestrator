@@ -22,7 +22,7 @@ pub const DEFAULT_PACE: PaceRules = PaceRules {
 };
 
 /// Jobs one plan may run at once when rules omit or mis-set `maxParallel`.
-pub const DEFAULT_MAX_PARALLEL: i64 = 3;
+pub const DEFAULT_MAX_PARALLEL: i64 = 6;
 const MAX_PARALLEL_MIN: i64 = 1;
 const MAX_PARALLEL_MAX: i64 = 8;
 
@@ -196,7 +196,7 @@ mod tests {
         let rules = load_rules(None).unwrap();
         assert_eq!(rules.fallback_fit, 0.5);
         assert_eq!(rules.default_rest_hours, 5.0);
-        assert_eq!(rules.max_parallel, 3);
+        assert_eq!(rules.max_parallel, 6);
         assert_eq!(rules.allowance[&ProviderId::Claude].window_hours, 5.0);
         assert_eq!(rules.allowance[&ProviderId::Claude].units, 15.0);
         assert_eq!(rules.allowance[&ProviderId::Cursor].window_hours, 720.0);
@@ -238,7 +238,7 @@ mod tests {
         let mut without = bundled.clone();
         without.as_object_mut().unwrap().remove("maxParallel");
         fs::write(&path, serde_json::to_string(&without).unwrap()).unwrap();
-        assert_eq!(load_rules(Some(&path)).unwrap().max_parallel, 3);
+        assert_eq!(load_rules(Some(&path)).unwrap().max_parallel, 6);
 
         for (value, expected) in [(0, 1), (99, 8), (2, 2)] {
             let mut body = bundled.clone();
@@ -259,7 +259,7 @@ mod tests {
             let mut body = bundled.clone();
             body["maxParallel"] = value;
             fs::write(&path, serde_json::to_string(&body).unwrap()).unwrap();
-            assert_eq!(load_rules(Some(&path)).unwrap().max_parallel, 3);
+            assert_eq!(load_rules(Some(&path)).unwrap().max_parallel, 6);
         }
     }
 

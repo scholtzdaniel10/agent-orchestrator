@@ -428,9 +428,7 @@ impl World {
         let store = Rc::clone(&self.store);
         let events = self.events.clone();
         Box::pin(async move {
-            orch.recheck().await;
-            lead.recheck().await.map_err(lead_err)?;
-            let plans = crate::session::plan_list(&orch, &settings.borrow(), &store);
+            let plans = crate::session::recheck_plans(&orch, &lead, &settings, &store).await;
             let _ = events.send(AppEvent::Plans(plans.clone()));
             Ok(plans)
         })

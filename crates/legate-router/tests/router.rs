@@ -145,7 +145,7 @@ fn load_rules_parses_the_bundled_file() {
     let rules = rules();
     assert_eq!(rules.fallback_fit, 0.5);
     assert_eq!(rules.default_rest_hours, 5.0);
-    assert_eq!(rules.max_parallel, 3);
+    assert_eq!(rules.max_parallel, 6);
     assert_eq!(
         rules.allowance.get(&ProviderId::Claude),
         Some(&PlanAllowance {
@@ -201,7 +201,7 @@ fn load_rules_defaults_and_clamps_max_parallel() {
     let mut without = bundled.clone();
     without.as_object_mut().unwrap().remove("maxParallel");
     fs::write(&path, serde_json::to_string(&without).unwrap()).unwrap();
-    assert_eq!(load_rules(Some(&path)).unwrap().max_parallel, 3);
+    assert_eq!(load_rules(Some(&path)).unwrap().max_parallel, 6);
 
     for (value, expect) in [(0, 1), (99, 8), (2, 2)] {
         let mut body = bundled.clone();
@@ -218,7 +218,7 @@ fn load_rules_defaults_and_clamps_max_parallel() {
         let mut body = bundled.clone();
         body["maxParallel"] = bad;
         fs::write(&path, serde_json::to_string(&body).unwrap()).unwrap();
-        assert_eq!(load_rules(Some(&path)).unwrap().max_parallel, 3);
+        assert_eq!(load_rules(Some(&path)).unwrap().max_parallel, 6);
     }
 }
 

@@ -153,6 +153,7 @@ impl Fixture {
     fn options(&self) -> AppOptions {
         let missing = Bin::new("legate-missing-cli");
         AppOptions {
+            quick_start: false,
             data_dir: Some(self.data.clone()),
             project: Some(self.repo.clone()),
             worktrees_dir: Some(self.worktrees.clone()),
@@ -808,5 +809,59 @@ async fn the_leads_effort_is_saved_per_plan_and_checked() {
             .unwrap()
             .is_empty()
     );
+    app.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quick_start_opens_while_a_plan_is_still_being_checked() {
+    let server = serve(false).await;
+    let fixture = Fixture::new();
+    fixture.write_settings(&server.url);
+    let first = AppHandle::start(fixture.options()).await.expect("start");
+    first.shutdown().await;
+
+    // From now on the plan's check does not get an answer until the gate opens.
+    let (gate, held) = tokio::sync::watch::channel(false);
+    let slow = Router::new().fallback(move || {
+        let mut held = held.clone();
+        async move {
+            let _ = held.wait_for(|open| *open).await;
+        }
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let url = format!("http://{}", listener.local_addr().expect("addr"));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, slow).await;
+    });
+    fixture.write_settings(&url);
+
+    let mut options = fixture.options();
+    options.quick_start = true;
+    let started = std::time::Instant::now();
+    let app = AppHandle::start(options).await.expect("quick start");
+    println!("quick start took {:?}", started.elapsed());
+    let local = |plans: Vec<legate_core::PlanStatus>| {
+        plans
+            .into_iter()
+            .find(|plan| plan.id == ProviderId::Local)
+            .expect("local plan")
+            .available
+    };
+    assert!(
+        local(app.list_plans().await.expect("plans")),
+        "the last start knew this plan"
+    );
+    let mut rx = app.subscribe();
+    gate.send(true).expect("the slow server listens");
+    let checked = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let AppEvent::Plans(plans) = rx.recv().await.expect("event") {
+                break plans;
+            }
+        }
+    })
+    .await
+    .expect("the background check reports");
+    assert!(!local(checked), "an empty answer is not a working server");
     app.shutdown().await;
 }

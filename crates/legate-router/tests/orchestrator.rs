@@ -2922,24 +2922,67 @@ fn queued_job_waits_until_memory_reaches_reserve_plus_job_size() {
 }
 
 #[test]
-fn job_starts_are_five_seconds_apart_across_providers() {
+fn jobs_on_different_plans_start_together_when_memory_has_room() {
     drive(async {
         let clock = Rc::new(ManualClock::new(0));
         let opts = memory_opts(&clock, 16 * GIB, Rc::new(Cell::new(8 * GIB)));
         let claude = FakeAdapter::new(ProviderId::Claude, vec![ok("first")]);
         let cursor = FakeAdapter::new(ProviderId::Cursor, vec![ok("second")]);
+        with_orch(vec![claude, cursor], opts, |orch, _| async move {
+            for plan in [ProviderId::Claude, ProviderId::Cursor] {
+                let job = go_on(&orch, JobType::Planning, "go", plan);
+                assert_eq!(job.status, JobStatus::Running, "{plan:?}");
+            }
+            orch.idle().await;
+        })
+        .await;
+    });
+}
+
+#[test]
+fn a_second_start_waits_for_the_first_to_settle_when_memory_is_tight() {
+    drive(async {
+        let clock = Rc::new(ManualClock::new(0));
+        // 2.4 GiB kept free: room for one job of 1.5 GiB, not for two.
+        let opts = memory_opts(&clock, 16 * GIB, Rc::new(Cell::new(9 * GIB / 2)));
+        let claude = FakeAdapter::new(ProviderId::Claude, vec![ok("first")]);
+        let cursor = FakeAdapter::new(ProviderId::Cursor, vec![ok("second")]);
         with_orch(vec![claude, cursor.clone()], opts, |orch, _| async move {
-            assert_eq!(
-                go_on(&orch, JobType::Planning, "first", ProviderId::Claude).status,
-                JobStatus::Running
-            );
+            go_on(&orch, JobType::Planning, "first", ProviderId::Claude);
             clock.tick(321);
             let second = go_on(&orch, JobType::Planning, "second", ProviderId::Cursor);
             assert_eq!(second.status, JobStatus::Queued);
-            clock.tick(4_678);
+            for _ in 0..4 {
+                clock.tick(1_000);
+            }
+            clock.tick(678);
             assert!(cursor.received.borrow().is_empty());
             clock.tick(1);
             assert_eq!(orch.get(&second.id).unwrap().status, JobStatus::Running);
+            orch.idle().await;
+        })
+        .await;
+    });
+}
+
+#[test]
+fn two_starts_on_one_plan_are_a_second_apart() {
+    drive(async {
+        let clock = Rc::new(ManualClock::new(0));
+        let opts = memory_opts(&clock, 32 * GIB, Rc::new(Cell::new(20 * GIB)));
+        let hold = Flag::new();
+        let mut first = ok("first");
+        first.gate = Some(hold.clone());
+        let claude = FakeAdapter::new(ProviderId::Claude, vec![first, ok("second")]);
+        with_orch(vec![claude], opts, |orch, _| async move {
+            go(&orch, JobType::Planning, "first");
+            let second = go(&orch, JobType::Planning, "second");
+            assert_eq!(second.status, JobStatus::Queued);
+            clock.tick(999);
+            assert_eq!(orch.get(&second.id).unwrap().status, JobStatus::Queued);
+            clock.tick(1);
+            assert_eq!(orch.get(&second.id).unwrap().status, JobStatus::Running);
+            hold.trip();
             orch.idle().await;
         })
         .await;

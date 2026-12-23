@@ -578,7 +578,17 @@ async fn boot(
     }));
     crate::screens::forward(&screens, events.clone());
     orch.set_toolkits(Rc::new(crate::toolkits::JobToolkits::default()));
-    orch.init().await;
+    let remembered = if options.quick_start {
+        settings.borrow().plan_checks()
+    } else {
+        Vec::new()
+    };
+    if remembered.is_empty() {
+        orch.recheck().await;
+        save_plan_checks(&settings, &orch.plan_checks());
+    } else {
+        orch.assume(&remembered);
+    }
     let _ = change_push.orch.set(Rc::clone(&orch));
 
     let jobs: Rc<dyn legate_lead::JobSink> = Rc::new(OrchJobs::new(Rc::clone(&orch)));
@@ -660,9 +670,7 @@ async fn boot(
         }),
     });
     lead.set_off_plans(prefs.off_plans);
-    lead.init()
-        .await
-        .map_err(|err| AppError::message(err.to_string()))?;
+    lead.assume(&orch.plan_checks());
     lead.attach_jobs(Rc::new(OrchJobs::for_project(
         orch.clone(),
         project.borrow().clone(),
@@ -1030,6 +1038,15 @@ async fn boot(
         crate::chat_sync::Roots::from_home(),
     );
     chat_sync.spawn();
+    if !remembered.is_empty() {
+        let (orch, lead) = (Rc::clone(&orch), Rc::clone(&lead));
+        let (settings, store) = (Rc::clone(&settings), Rc::clone(&store));
+        let events = events.clone();
+        tokio::task::spawn_local(async move {
+            let plans = recheck_plans(&orch, &lead, &settings, &store).await;
+            let _ = events.send(AppEvent::Plans(plans));
+        });
+    }
     Ok(World {
         settings,
         project,
@@ -1197,6 +1214,26 @@ pub(crate) fn reload_project(
         lead.catch_up(&job);
     }
     let _ = goals.resume(project);
+}
+
+/// Ask every plan's CLI once, and tell the router, the Lead and the next start.
+pub(crate) async fn recheck_plans(
+    orch: &Orchestrator,
+    lead: &Lead,
+    settings: &RefCell<legate_core::Settings>,
+    store: &Store,
+) -> Vec<PlanStatus> {
+    orch.recheck().await;
+    let checks = orch.plan_checks();
+    lead.assume(&checks);
+    save_plan_checks(settings, &checks);
+    plan_list(orch, &settings.borrow(), store)
+}
+
+fn save_plan_checks(settings: &RefCell<legate_core::Settings>, checks: &[legate_core::PlanState]) {
+    if let Err(err) = settings.borrow_mut().set_plan_checks(checks) {
+        tracing::warn!("could not save the plan checks: {err}");
+    }
 }
 
 pub(crate) fn plan_list(
@@ -1488,12 +1525,11 @@ impl TerminalWatch {
         let signing_in = self.sign_in.borrow().contains(&info.id);
         if signing_in && (removed || info.status == legate_core::TerminalStatus::Exited) {
             self.sign_in.borrow_mut().remove(&info.id);
-            self.orch.recheck().await;
-            let lead = self.leads.borrow().values().next().cloned();
-            if let Some(lead) = lead {
-                let _ = lead.recheck().await;
-            }
-            let plans = plan_list(&self.orch, &self.settings.borrow(), &self.store);
+            // Every project's Lead shares one list of plans, so any of them will do.
+            let Some(lead) = self.leads.borrow().values().next().cloned() else {
+                return;
+            };
+            let plans = recheck_plans(&self.orch, &lead, &self.settings, &self.store).await;
             let _ = self.events.send(AppEvent::Plans(plans));
         }
     }

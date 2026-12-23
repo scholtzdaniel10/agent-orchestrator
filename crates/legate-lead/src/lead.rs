@@ -8,8 +8,8 @@ use std::time::Instant;
 use futures::future::join_all;
 use legate_core::{
     ApprovalStatus, Coupling, JobAccess, JobRecord, JobStatus, LeadApproval, LeadChat, LeadMessage,
-    LeadMessageKind, LeadMode, LeadProposal, LeadRole, LeadStatus, ProposalStatus, ProposedJob,
-    ProviderId, RouterRules, RunOptions, SavedContext, needs_usage_credits, plan_of,
+    LeadMessageKind, LeadMode, LeadProposal, LeadRole, LeadStatus, PlanState, ProposalStatus,
+    ProposedJob, ProviderId, RouterRules, RunOptions, SavedContext, needs_usage_credits, plan_of,
 };
 use legate_router::{headroom, rest_after_limit};
 use legate_store::{ChatRow, NewWindow, RunOutcome, RunRow, Store};
@@ -243,6 +243,15 @@ impl Lead {
 
     pub async fn init(&self) -> Result<(), LeadError> {
         self.recheck().await
+    }
+
+    /// Use what someone else's check found, so that no CLI is started twice for one answer.
+    pub fn assume(&self, checks: &[PlanState]) {
+        *self.availability.available.borrow_mut() = checks
+            .iter()
+            .filter(|check| check.problem.is_none())
+            .map(|check| check.id)
+            .collect();
     }
 
     pub fn set_off_plans(&self, plans: Vec<ProviderId>) {

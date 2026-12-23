@@ -850,6 +850,7 @@ fn stop_kills_the_turn_cancels_its_jobs_and_returns_the_last_message() {
         let claude = Lane::new(ProviderId::Claude, vec![]);
         claude.set_signed_in(false);
         with_orch(&cursor, &claude, |lead, orch, store| async move {
+            orch.set_max_parallel(3);
             lead.set_mode(LeadMode::Auto);
             let pending = spawn_send(&lead, "edit me again");
             parked(&lead).await;

@@ -14,7 +14,7 @@ use std::time::Instant;
 use futures::future::join_all;
 use legate_core::{
     AgentEvent, FileEdit, JobAccess, JobRecord, JobStatus, JobStep, JobStepStatus, JobType,
-    MemoryStatus, PlanProblem, ProviderId, RunOptions, StepPhase, StepTool, UsageWindow,
+    MemoryStatus, PlanProblem, PlanState, ProviderId, RunOptions, StepPhase, StepTool, UsageWindow,
     VersionStatus, needs_usage_credits, plan_of,
 };
 use legate_store::{NewWindow, RunOutcome, RunRow, Store};
@@ -34,7 +34,10 @@ const SPARE_ALLOWANCE: &str = "spare allowance";
 pub const JOB_WATCH_MS: i64 = 2_000;
 pub const JOB_STALE_MS: i64 = 20_000;
 const MEMORY_CHECK_MS: i64 = 2_000;
-const START_SPACING_MS: i64 = 5_000;
+/// How long a started job may take to show in the memory reading. Until then its share is set aside.
+const START_SETTLE_MS: i64 = 5_000;
+/// Between two starts on one plan: its CLI rewrites its own config file as it starts.
+const SAME_PLAN_GAP_MS: i64 = 1_000;
 const GIB: u64 = 1 << 30;
 const WAITING_FOR_MEMORY: &str = "Waiting for free memory";
 const KEPT_JOBS: usize = 200;
@@ -178,7 +181,8 @@ struct Inner {
     abandoning: HashSet<String>,
     cancelling: HashMap<String, String>,
     start_order: Vec<String>,
-    last_start: Option<i64>,
+    /// Jobs started within [`START_SETTLE_MS`], oldest first, with their plan.
+    recent_starts: Vec<(i64, ProviderId)>,
     memory_timer: Option<u64>,
     spacing_timer: Option<u64>,
     listeners: Vec<(u64, Listener)>,
@@ -209,7 +213,7 @@ impl Inner {
             abandoning: HashSet::new(),
             cancelling: HashMap::new(),
             start_order: Vec::new(),
-            last_start: None,
+            recent_starts: Vec::new(),
             memory_timer: None,
             spacing_timer: None,
             listeners: Vec::new(),
@@ -368,7 +372,7 @@ impl Orchestrator {
 
     pub async fn recheck(&self) {
         let _checking = self.checking.lock().await;
-        // Each check starts a CLI, which can take seconds, and the app's window waits for all of them.
+        // Each check starts a CLI, which can take seconds.
         let checks = self
             .runners
             .iter()
@@ -397,6 +401,38 @@ impl Orchestrator {
             self.reroute_queued(plan);
         }
         self.resolve_idle();
+    }
+
+    /// What the last check found, for [`Orchestrator::assume`] at the next start.
+    pub fn plan_checks(&self) -> Vec<PlanState> {
+        let inner = self.inner.borrow();
+        self.runners
+            .iter()
+            .map(|runner| runner.id())
+            .map(|id| PlanState {
+                id,
+                version: inner.versions.get(&id).cloned().flatten(),
+                problem: inner.problems.get(&id).copied(),
+            })
+            .collect()
+    }
+
+    /// Use what an earlier check found until [`Orchestrator::recheck`] ends.
+    pub fn assume(&self, checks: &[PlanState]) {
+        let mut inner = self.inner.borrow_mut();
+        inner.candidates = checks
+            .iter()
+            .filter(|check| check.problem.is_none())
+            .map(|check| check.id)
+            .collect();
+        inner.problems = checks
+            .iter()
+            .filter_map(|check| Some((check.id, check.problem?)))
+            .collect();
+        inner.versions = checks
+            .iter()
+            .map(|check| (check.id, check.version.clone()))
+            .collect();
     }
 
     /// The plan's version, if it was asked, and why the plan cannot be used, if it can't.
@@ -1015,7 +1051,8 @@ impl Orchestrator {
             {
                 let mut inner = self.inner.borrow_mut();
                 if self.memory_status.is_some() {
-                    inner.last_start = Some(self.clock.now_ms());
+                    let now = self.clock.now_ms();
+                    inner.recent_starts.push((now, plan_of(provider)));
                     inner.start_order.push(id.clone());
                 }
                 inner
@@ -2444,14 +2481,27 @@ impl Orchestrator {
             return false;
         };
         let reserve = (2 * GIB).max(percent_of(reading.total, 15));
-        let short = reading.available < reserve + GIB + GIB / 2;
+        let job_size = GIB + GIB / 2;
+        let short = reading.available < reserve + job_size;
         let now = self.clock.now_ms();
-        let next = self
-            .inner
-            .borrow()
-            .last_start
-            .map(|last| last.saturating_add(START_SPACING_MS))
-            .filter(|&at| at > now);
+        let next = {
+            let mut inner = self.inner.borrow_mut();
+            let recent = &mut inner.recent_starts;
+            recent.retain(|(at, _)| at.saturating_add(START_SETTLE_MS) > now);
+            let same_plan = recent
+                .iter()
+                .rev()
+                .find(|(_, plan)| *plan == plan_of(provider))
+                .map(|(at, _)| at.saturating_add(SAME_PLAN_GAP_MS))
+                .filter(|&at| at > now);
+            let settling = recent.len() as u64 * job_size;
+            let room = reading.available >= reserve + settling + job_size;
+            let settled = recent
+                .first()
+                .filter(|_| !room)
+                .map(|(at, _)| at.saturating_add(START_SETTLE_MS));
+            same_plan.max(settled)
+        };
         if !short && next.is_none() {
             return false;
         }
@@ -2466,7 +2516,8 @@ impl Orchestrator {
             std::mem::replace(&mut job.waiting_for_memory, short) != short
         };
         if !short && let Some(at) = next {
-            self.wake_after_spacing(at.saturating_sub(now));
+            // One timer serves every queue, so it never sleeps past the shortest wait.
+            self.wake_after_spacing(at.saturating_sub(now).min(SAME_PLAN_GAP_MS));
         }
         if changed {
             self.emit_status(id);

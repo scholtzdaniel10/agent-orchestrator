@@ -15,6 +15,15 @@ pub enum PlanProblem {
     SignedOut,
 }
 
+/// What a check of one plan's CLI found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanState {
+    pub id: ProviderId,
+    pub version: Option<String>,
+    /// `None` when the plan can be used.
+    pub problem: Option<PlanProblem>,
+}
+
 /// One allowance window of a plan, for example Claude's five-hour and weekly windows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

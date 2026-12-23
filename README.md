@@ -320,7 +320,7 @@ Top-level fields the app reads and writes:
 
 | Key | Default | Meaning |
 | --- | ------- | ------- |
-| `maxParallel` | rules file (`3`) | Jobs one plan may run at once (`1`–`8`) |
+| `maxParallel` | rules file (`6`) | Jobs one plan may run at once (`1`–`8`) |
 | `terminalFontSize` | `13` | Terminal text size (`10`–`22`) |
 | `notify` | `true` | Desktop notification when a job ends while no window is focused |
 | `cloneDir` | unset | Folder for GitHub clones |
