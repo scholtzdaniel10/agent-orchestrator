@@ -57,6 +57,8 @@ PROMPT = """Complete the task in spec.md. It is a small crate in Rattle, a verif
 - skills/rattle/SKILL.md and skills/antt/SKILL.md describe the language and its proofs. Read them first.
 - Work only in this folder, and edit the files in place. Do not commit.
 - Do not search, list or open files anywhere else on this computer. Your steps are checked, and a run that does fails.
+- The files are UTF-8 and full of symbols. Windows PowerShell garbles them unless you read with
+  `Get-Content -Encoding UTF8`. Write them as UTF-8 too.
 - You cannot run the compiler or the verifier. When you stop, they are run for you.
 - This is round {number} of at most {rounds}. About {minutes} minutes of working time are left in total.
 - {feedback}
