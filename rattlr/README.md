@@ -6,6 +6,8 @@ The programs are in [Rattle](https://github.com/anthropics/rattle), a Rust-like 
 
 This is an independent project. It is not affiliated with or endorsed by Anthropic, OpenAI or Cursor.
 
+The first results are in [RESULTS.md](RESULTS.md).
+
 ## Tasks
 
 | Task | What must be proved |

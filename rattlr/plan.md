@@ -114,9 +114,11 @@ Results are `pass`, `fail` with the first broken rule, or `invalid` for infrastr
    - Rust builds next to the runs used up the memory, and Legate stopped the jobs. A run now waits for 6 GB of free memory.
 
    The 22 Dec runs in step 3 used the old runner too, so Cursor's time there may be wrong as well.
-6. **Freeze and run.** Tag the branch, then 27 runs. At the 30-minute limit that is at most 13.5 hours of agent time, plus judging.
-7. **Rejudge** every saved submission from scratch. Verdicts must match.
-8. **Gate A decision**, using the results table.
+6. **Freeze and run.** Done on 23 Dec: 27 valid runs, tag `rattlr-gate-a`. Codex read garbled symbols on Windows, so its nine runs were repeated with one more line in the prompt, tag `rattlr-gate-a-codex`.
+7. **Rejudge** every saved submission from scratch. Done on 23 Dec for both studies, see `RESULTS.md`.
+8. **Gate A decision**, using the tables in `RESULTS.md`. This one is Daniel's.
+
+   What the numbers say about the tasks: they separate the agents, but Claude passed all nine in one or two rounds. A full study needs harder tasks to say anything about Claude. Cursor's five failures were all at the time limit, so 30 minutes measures its speed as much as its skill.
 
 ## How this differs from existing work
 
