@@ -140,9 +140,10 @@ fn trim_output(text: &str) -> String {
     }
 }
 
-/// Lexical jail: `..` may not leave `root`. This is component-wise, so
-/// `work_evil` is not treated as inside `work`.
-fn resolve_under(root: &Path, user_path: &str) -> std::result::Result<PathBuf, String> {
+/// Jail: neither `..` nor a link may leave `root`. The lexical check is component-wise, so
+/// `work_evil` is not treated as inside `work`; then whatever already exists on the path is
+/// followed, so a link inside the folder cannot point out of it.
+pub fn resolve_under(root: &Path, user_path: &str) -> std::result::Result<PathBuf, String> {
     let root_norm = lexical_normal(root);
     let candidate = Path::new(user_path);
     let joined = if user_path.is_empty() {
@@ -154,6 +155,19 @@ fn resolve_under(root: &Path, user_path: &str) -> std::result::Result<PathBuf, S
     };
     let full = lexical_normal(&joined);
     if full != root_norm && !full.starts_with(&root_norm) {
+        return Err("path outside the work folder".to_string());
+    }
+    if !root_norm.exists() {
+        return Ok(full);
+    }
+    let real_root = root_norm.canonicalize().map_err(|err| err.to_string())?;
+    // `symlink_metadata` also sees a link whose target is missing, which a write would create.
+    let existing = full
+        .ancestors()
+        .find(|part| part.symlink_metadata().is_ok())
+        .unwrap_or(&root_norm);
+    let real = existing.canonicalize().map_err(|err| err.to_string())?;
+    if !real.starts_with(&real_root) {
         return Err("path outside the work folder".to_string());
     }
     Ok(full)
@@ -523,4 +537,40 @@ impl<'a> Arith<'a> {
 
 fn allowed() -> String {
     "only + - * / ** % // and numbers are allowed".to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_under;
+
+    #[test]
+    fn a_link_inside_the_folder_cannot_lead_out_of_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let work = temp.path().join("work");
+        let outside = temp.path().join("outside");
+        std::fs::create_dir_all(work.join("src")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let link = work.join("link");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        // A junction needs no special right on Windows, unlike a symbolic link.
+        #[cfg(windows)]
+        assert!(
+            std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .args([&link, &outside])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        assert!(resolve_under(&work, "src/new.rs").is_ok());
+        assert!(resolve_under(&work, "new/deep/file.rs").is_ok());
+        assert!(resolve_under(&work, "").is_ok());
+        assert!(resolve_under(&work, "../outside/a").is_err());
+        assert!(resolve_under(&work, "link").is_err());
+        assert!(resolve_under(&work, "link/new.txt").is_err());
+        std::fs::remove_dir(&outside).unwrap();
+        assert!(resolve_under(&work, "link/new.txt").is_err());
+    }
 }

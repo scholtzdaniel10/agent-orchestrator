@@ -19,6 +19,7 @@ use crate::api::{self, LeadUpdate};
 use crate::logic::flow_events::{
     FlowEvent, FlowSnapshot, format_hours_minutes, format_log_time, observe_flow,
 };
+use crate::logic::usage_format::has_usage_reading;
 use crate::state::{self, use_subscriptions};
 
 #[wasm_bindgen]
@@ -401,9 +402,19 @@ fn Topology(
                 div { class: "flow-router-label", "router" }
                 for plan in meters {
                     {
-                        let left = headroom_percent(plan.used);
+                        // Without a reading there is no figure to show, and a full bar would claim one.
+                        let known = has_usage_reading(&plan);
+                        let left = if known { headroom_percent(plan.used) } else { 0 };
                         let id = plan.id.as_str();
                         let fill = fill_class(plan.id, left);
+                        let figure = if known { format!("{left}%") } else { "–".to_string() };
+                        let spoken = if known {
+                            figure.clone()
+                        } else if plan.id == ProviderId::Local {
+                            "no quota".to_string()
+                        } else {
+                            "usage unknown".to_string()
+                        };
                         rsx! {
                             div { key: "{id}", class: "flow-plan-row",
                                 span { class: "flow-plan-name is-{id}", "{id}" }
@@ -413,10 +424,11 @@ fn Topology(
                                     aria_valuemin: "0",
                                     aria_valuemax: "100",
                                     aria_valuenow: "{left}",
+                                    aria_valuetext: "{spoken}",
                                     aria_label: "{id} allowance left",
                                     div { class: "{fill}", style: "width: {left}%;" }
                                 }
-                                span { class: "flow-pct", "{left}%" }
+                                span { class: "flow-pct", title: "{spoken}", "{figure}" }
                                 span { class: "flow-plan-trail",
                                     if plan.running > 1 {
                                         span { class: "flow-queued", "{plan.running} running" }

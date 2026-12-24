@@ -28,7 +28,6 @@ pub fn LeadChat(
     messages: Vec<LeadMessage>,
     jobs: Vec<JobRecord>,
     plans: Option<Vec<PlanStatus>>,
-    mode: Option<ProviderId>,
     on_reset: Callback<Option<ProviderId>>,
     on_open_terminal: Callback<ProviderId>,
     on_show_job: Callback<String>,
@@ -80,7 +79,8 @@ pub fn LeadChat(
     let mut new_menu = use_signal(|| None::<(f64, f64)>);
     let mut live = use_signal(|| messages.clone());
     let mut seen_props = use_signal(|| messages.clone());
-    let mut mode_live = use_signal(|| mode);
+    // The store's own signal: it arrives after the first render.
+    let mode_live = store.lead_mode;
     let action_error = use_signal(|| None::<(String, String)>);
     let access_ref = use_hook(|| Rc::new(Cell::new(JobAccess::Read)));
     let choice_ref = use_hook(|| Rc::new(RefCell::new("auto".to_string())));
@@ -106,7 +106,6 @@ pub fn LeadChat(
         send_error.set(None);
         live.set(messages.clone());
         seen_props.set(messages.clone());
-        mode_live.set(mode);
     }
     if messages != seen_props() {
         seen_props.set(messages.clone());

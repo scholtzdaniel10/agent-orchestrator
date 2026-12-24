@@ -18,7 +18,18 @@ pub fn spawn(app: tauri::AppHandle, shell: Shell) {
         loop {
             match receiver.recv().await {
                 Ok(event) => forward(&app, &shell, event),
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                // Some events are gone, perhaps a job's last one: send the lists as they are now.
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    if let Ok(jobs) = backend.list_jobs().await {
+                        jobs.iter().for_each(|job| emit(&app, "jobs:update", job));
+                    }
+                    if let Ok(plans) = backend.list_plans().await {
+                        emit(&app, "plans:update", &plans);
+                    }
+                    if let Ok(changes) = backend.list_changes().await {
+                        emit(&app, "changes:update", &changes);
+                    }
+                }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
         }

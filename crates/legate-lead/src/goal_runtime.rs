@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use legate_core::{AgentEvent, JobAccess, ProviderId, RunOptions};
-use legate_providers::ProcessExit;
+use legate_providers::{ProcessExit, TreeKill};
 use tokio::io::AsyncReadExt;
 
 use crate::error::LeadError;
@@ -103,6 +103,10 @@ pub async fn plan_goal(deps: PlanGoalDeps) -> Result<String, LeadError> {
 
 /// Runs a check the person typed. `shell` is on because it is a command line, not an argv list.
 pub async fn run_goal_check(command: &str, folder: &str) -> CheckOutput {
+    run_check(command, folder, CHECK_LIMIT).await
+}
+
+async fn run_check(command: &str, folder: &str, limit: Duration) -> CheckOutput {
     let mut cmd = shell(command);
     cmd.current_dir(folder)
         .stdout(std::process::Stdio::piped())
@@ -118,6 +122,8 @@ pub async fn run_goal_check(command: &str, folder: &str) -> CheckOutput {
             };
         }
     };
+    // The shell is only the first process: a test runner it started must stop with it.
+    let tree = TreeKill::attach(&child, child.id().unwrap_or(0));
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
     let buf = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
@@ -137,11 +143,14 @@ pub async fn run_goal_check(command: &str, folder: &str) -> CheckOutput {
         let (_, _, status) = tokio::join!(read_out, read_err, child.wait());
         status
     };
-    match tokio::time::timeout(CHECK_LIMIT, pumped).await {
-        Ok(Ok(status)) => CheckOutput {
-            code: status.code(),
-            output: take_buf(&buf),
-        },
+    match tokio::time::timeout(limit, pumped).await {
+        Ok(Ok(status)) => {
+            tree.disarm();
+            CheckOutput {
+                code: status.code(),
+                output: take_buf(&buf),
+            }
+        }
         Ok(Err(error)) => CheckOutput {
             code: None,
             output: format!("{}\n{error}", take_buf(&buf)),
@@ -170,7 +179,7 @@ fn shell(command: &str) -> tokio::process::Command {
     #[cfg(not(windows))]
     {
         let mut cmd = tokio::process::Command::new("sh");
-        cmd.arg("-c").arg(command);
+        cmd.arg("-c").arg(command).process_group(0);
         cmd
     }
 }
@@ -212,7 +221,9 @@ mod tests {
     use legate_core::{AgentEvent, JobAccess, ProviderId, RunOptions};
     use legate_providers::ProcessExit;
 
-    use super::{PlanAdapter, PlanGoalDeps, PlanSession, PlanWorker, plan_goal, run_goal_check};
+    use super::{
+        PlanAdapter, PlanGoalDeps, PlanSession, PlanWorker, plan_goal, run_check, run_goal_check,
+    };
 
     struct ScriptSession {
         events: Vec<AgentEvent>,
@@ -499,6 +510,23 @@ mod tests {
         )
         .await;
         assert_eq!(result.code, Some(3));
+    }
+
+    #[tokio::test]
+    async fn a_check_that_runs_too_long_stops_with_everything_it_started() {
+        let dir = std::env::temp_dir().join(format!("legate-check-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let result = run_check(
+            "node -e \"setTimeout(()=>require('fs').writeFileSync('late.txt',''),3000)\"",
+            &dir.to_string_lossy(),
+            std::time::Duration::from_secs(1),
+        )
+        .await;
+        assert_eq!(result.code, None);
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        let late = dir.join("late.txt").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!late, "the check's own child kept running");
     }
 
     #[tokio::test]

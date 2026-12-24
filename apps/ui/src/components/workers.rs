@@ -11,6 +11,7 @@ use crate::components::plan_review::PlanReview;
 use crate::components::review_pane::ReviewPane;
 use crate::components::terminal_pane::{PanePlacement, TerminalPane};
 use crate::components::terminal_tabs::{AgentTab, AgentTabs, FileTab, ReviewTab, TerminalTabs};
+use crate::components::wreath::Wreath;
 use crate::logic::agent_tabs::{agent_status_label, agent_tab_label};
 use crate::logic::field_agents::field_agents;
 use crate::logic::layout::{
@@ -395,7 +396,7 @@ pub fn Workers(
                                 onclick: move |_| go.call(()),
                             }
                         }
-                        div { class: "campaign-seal", aria_hidden: "true", "L" }
+                        div { class: "campaign-seal", aria_hidden: "true", Wreath { size: 72 } }
                         h2 { class: "campaign-title", "Assemble your agents." }
                         p { class: "workspace-empty-copy", "Choose an agent to begin, or open Lead to plan your next task." }
                         div { class: "workspace-empty-actions",

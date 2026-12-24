@@ -13,6 +13,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use crate::api;
 use crate::components::SearchDialog;
+use crate::components::wreath::Wreath;
 use crate::components::{
     ChangesTab, CrabdForehead, CrabdLegs, CrabdShape, ErrorBoundary, FilesPanel, FlowView,
     GoalsPanel, HistoryPanel, JobsPanel, LeadChat, MenuEntry, NewTaskDialog, PlaceSwitch,
@@ -31,7 +32,7 @@ use crate::logic::layout_presets::{self, LayoutPreset};
 use crate::logic::setup_seen::{self, SeenStorage};
 use crate::logic::theme::{self, ThemeId, ThemeRoot, ThemeStorage, ThemeTarget, WindowSpacing};
 use crate::logic::update_check;
-use crate::logic::usage_format::usage_figure;
+use crate::logic::usage_format::{has_usage_reading, usage_figure};
 use crate::state::{self, Store};
 use crate::xterm;
 
@@ -369,11 +370,7 @@ pub fn App() -> Element {
             header { class: "app-header", onmousedown: move |event| drag_window(&event),
                 div { class: "app-brand",
                     span { class: "app-mark roman-standard", aria_hidden: "true",
-                        // Drawn by scripts/logo/logo.py, like the app icon.
-                        svg { view_box: "0 0 32 32", width: "30", height: "30", fill: "currentColor",
-                            path { d: "M12.2 26.0Q9.7 22.2 5.0 24.2Q8.2 28.2 12.2 26.0ZM7.9 23.2Q7.4 18.5 2.1 18.2Q3.2 23.3 7.9 23.2ZM5.3 18.7Q7.0 14.4 2.6 11.8Q1.2 16.7 5.3 18.7ZM5.1 13.5Q8.3 10.6 5.7 6.5Q2.4 10.1 5.1 13.5ZM7.3 8.8Q10.9 7.8 10.5 3.5Q6.5 5.0 7.3 8.8ZM19.8 26.0Q23.8 28.2 27.0 24.2Q22.3 22.2 19.8 26.0ZM24.1 23.2Q28.8 23.3 29.9 18.2Q24.6 18.5 24.1 23.2ZM26.7 18.7Q30.8 16.7 29.4 11.8Q25.0 14.4 26.7 18.7ZM26.9 13.5Q29.6 10.1 26.3 6.5Q23.7 10.6 26.9 13.5ZM24.7 8.8Q25.5 5.0 21.5 3.5Q21.1 7.8 24.7 8.8Z" }
-                            path { d: "M12.0 9.3L17.6 9.3L17.6 10.5L16.1 10.9L16.1 19.6L19.3 19.6L20.5 16.9L21.6 16.9L21.3 21.3L12.0 21.3L12.0 20.1L13.4 19.7L13.4 10.9L12.0 10.5Z" }
-                        }
+                        Wreath { size: 30 }
                     }
                     div { class: "app-name", "Legate" }
                     if !folder.is_empty() {
@@ -1044,7 +1041,6 @@ fn TabBody(
             messages: messages.clone(),
             jobs: jobs,
             plans: plans,
-            mode: *store.lead_mode.read(),
             settings_nonce: *store.settings_nonce.read(),
             on_reset: Callback::new(move |direct: Option<ProviderId>| {
                 spawn(async move {
@@ -1498,13 +1494,23 @@ fn plan_bar_label(plan: &legate_core::PlanStatus, now: i64, shows: UsageShows) -
         return (format!("{name} off"), false);
     }
     if plan.problem == Some(PlanProblem::NotInstalled) {
-        return (format!("{name} not installed"), true);
+        // The local model is optional, so a computer without one is not a problem.
+        return (
+            format!("{name} not installed"),
+            plan.id != legate_core::ProviderId::Local,
+        );
     }
     if plan.problem == Some(PlanProblem::SignedOut) || !plan.available {
         return (format!("{name} signed out"), true);
     }
     if plan.resting_until.is_some_and(|until| until > now) {
         return (format!("{name} resting"), false);
+    }
+    if plan.id == legate_core::ProviderId::Local {
+        return (format!("{name} ready"), false);
+    }
+    if !has_usage_reading(plan) {
+        return (format!("{name} usage unknown"), false);
     }
     let word = match shows {
         UsageShows::Left => "left",

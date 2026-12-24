@@ -10,6 +10,12 @@
 - A Fable credit limit no longer rests the whole Claude plan.
 - The Layout menu has four presets (Classic, Side, Bottom, Focus). Drag a rail icon to an edge to dock a panel there, or use a panel's Move menu, which can also pop it out into its own window.
 - Settings → Updates shows each CLI's installed and latest version, and can run their own updaters.
+- The Lead shows a "Just Claude" chat as one from the start, instead of briefly offering the Lead's own modes.
+- Codex has a button in the terminal bar, and its picture and meter are coloured like the others. The bar no longer cuts off the layout buttons when a panel is open.
+- The status bar and Activity say when a plan's usage is unknown instead of showing a made-up percentage, and a missing local model is no longer marked as a problem.
+- Adds Opus 5.6, Sonnet 5.6 and Fable 5.2 to the Claude models.
+- Security: the local model cannot follow a link out of its work folder; more file types that Windows would run are shown in their folder instead of opened; text from GitHub issues is marked as untrusted for the agent; and SQLite, `serde_json`, `url` and `cookie` are updated for published advisories.
+- Stability: a check that runs too long is stopped along with everything it started; the agent bridge survives a failed connection; settings are flushed to disk before they replace the old file, and an unreadable settings file is kept as `settings.json.bad`; missed updates no longer leave a finished job showing as running; and a crash is written to `crash.log` in the data folder.
 - Design fixes: readable usage window names ("5-hour", "Weekly"), no text under 11 px, one 56 px header, and better contrast in the Paper theme.
 
 ## 0.2.0-rc.4 - Rust Windows preview

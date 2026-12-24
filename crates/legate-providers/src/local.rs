@@ -16,7 +16,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -1066,43 +1066,16 @@ fn kill_pid(pid: u32) {
     }
 }
 
-/// Lexical jail: `..` may not leave `root`. Component-wise, so a sibling
-/// folder with `root` as a string prefix is outside.
+/// A file inside the work folder; neither `..` nor a link may leave it.
 fn resolve_under(root: &Path, user_path: &str) -> Result<PathBuf, String> {
     if user_path.is_empty() {
         return Err("path is empty".to_string());
     }
-    let root_norm = lexical_normal(root);
-    let candidate = Path::new(user_path);
-    let joined = if candidate.is_absolute() {
-        candidate.to_path_buf()
-    } else {
-        root.join(candidate)
-    };
-    let full = lexical_normal(&joined);
-    if full == root_norm {
+    let full = liteagent::resolve_in_work_folder(root, user_path)?;
+    if full == liteagent::resolve_in_work_folder(root, "")? {
         return Err("path is the work folder".to_string());
     }
-    if !full.starts_with(&root_norm) {
-        return Err("path outside the work folder".to_string());
-    }
     Ok(full)
-}
-
-fn lexical_normal(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::Prefix(prefix) => out.push(prefix.as_os_str()),
-            Component::RootDir => out.push(comp.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::Normal(part) => out.push(part),
-        }
-    }
-    out
 }
 
 fn arg_str<'a>(args: &'a Value, keys: &[&str]) -> Option<&'a str> {

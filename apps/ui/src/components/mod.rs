@@ -38,6 +38,7 @@ mod updates_section;
 mod usage_meter;
 mod window_frame;
 mod workers;
+pub mod wreath;
 
 pub use agent_pane::AgentPane;
 pub use bot_avatar::{BotAvatar, BotName, BotState};

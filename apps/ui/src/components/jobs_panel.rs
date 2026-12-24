@@ -122,42 +122,48 @@ pub fn JobsPanel(
                     }
                     div { class: "composer-foot",
                         div { class: "composer-tools",
-                            label { r#for: "job-type", "Job type" }
-                            FieldSelect {
-                                id: "job-type".to_string(),
-                                class: "job-type".to_string(),
-                                value: job_type().as_str().to_string(),
-                                options: JobType::ALL.into_iter().map(|kind| SelectOption::new(kind.as_str(), kind.as_str())).collect::<Vec<_>>(),
-                                on_change: Callback::new(move |next: String| {
-                                    if let Some(kind) = JobType::parse(&next) {
-                                        job_type.set(kind);
-                                    }
-                                }),
+                            span { class: "composer-field",
+                                label { r#for: "job-type", "Job type" }
+                                FieldSelect {
+                                    id: "job-type".to_string(),
+                                    class: "job-type".to_string(),
+                                    value: job_type().as_str().to_string(),
+                                    options: JobType::ALL.into_iter().map(|kind| SelectOption::new(kind.as_str(), kind.as_str())).collect::<Vec<_>>(),
+                                    on_change: Callback::new(move |next: String| {
+                                        if let Some(kind) = JobType::parse(&next) {
+                                            job_type.set(kind);
+                                        }
+                                    }),
+                                }
                             }
-                            label { r#for: "job-worker", "Worker" }
-                            FieldSelect {
-                                id: "job-worker".to_string(),
-                                class: "plan-choice".to_string(),
-                                value: worker_now.clone(),
-                                options: worker_options(plans_for_options.as_deref(), both_ready),
-                                on_change: Callback::new(move |next: String| worker.set(as_plan_choice(&next))),
+                            span { class: "composer-field",
+                                label { r#for: "job-worker", "Worker" }
+                                FieldSelect {
+                                    id: "job-worker".to_string(),
+                                    class: "plan-choice".to_string(),
+                                    value: worker_now.clone(),
+                                    options: worker_options(plans_for_options.as_deref(), both_ready),
+                                    on_change: Callback::new(move |next: String| worker.set(as_plan_choice(&next))),
+                                }
                             }
-                            label { r#for: "job-access", "Access" }
-                            FieldSelect {
-                                id: "job-access".to_string(),
-                                class: "job-access".to_string(),
-                                value: access_value.to_string(),
-                                title: if is_repo { String::new() } else { "Open a git repository to let jobs edit files.".into() },
-                                options: vec![
-                                    SelectOption::new("read", "Read only"),
-                                    SelectOption::new("edit", "Edit files").disabled(!is_repo),
-                                    SelectOption::new("full", "Full access").disabled(!is_repo),
-                                ],
-                                on_change: Callback::new(move |next: String| {
-                                    let value = as_access(&next);
-                                    access.set(value);
-                                    save_access(value);
-                                }),
+                            span { class: "composer-field",
+                                label { r#for: "job-access", "Access" }
+                                FieldSelect {
+                                    id: "job-access".to_string(),
+                                    class: "job-access".to_string(),
+                                    value: access_value.to_string(),
+                                    title: if is_repo { String::new() } else { "Open a git repository to let jobs edit files.".into() },
+                                    options: vec![
+                                        SelectOption::new("read", "Read only"),
+                                        SelectOption::new("edit", "Edit files").disabled(!is_repo),
+                                        SelectOption::new("full", "Full access").disabled(!is_repo),
+                                    ],
+                                    on_change: Callback::new(move |next: String| {
+                                        let value = as_access(&next);
+                                        access.set(value);
+                                        save_access(value);
+                                    }),
+                                }
                             }
                             if access_now == JobAccess::Full && is_repo {
                                 span { class: "composer-hint access-hint", "Runs commands on your computer without asking. Its file changes still wait in Changes." }

@@ -442,7 +442,11 @@ impl Settings {
             }
             let tmp = tmp_path(&self.path);
             let text = serde_json::to_string(&self.data)?;
-            fs::write(&tmp, text)?;
+            // Flushed before the swap, so a power cut cannot leave an empty file behind.
+            let mut file = fs::File::create(&tmp)?;
+            io::Write::write_all(&mut file, text.as_bytes())?;
+            file.sync_all()?;
+            drop(file);
             replace_file(&tmp, &self.path)?;
             Ok(())
         }
@@ -462,7 +466,13 @@ fn read_settings(path: &Path) -> Map<String, Value> {
         };
         match serde_json::from_str::<Value>(&text) {
             Ok(Value::Object(map)) => map,
-            _ => Map::new(),
+            _ => {
+                // The next save replaces this file, so keep what could not be read.
+                let mut bad = path.as_os_str().to_os_string();
+                bad.push(".bad");
+                let _ = fs::copy(path, PathBuf::from(bad));
+                Map::new()
+            }
         }
     }
 }

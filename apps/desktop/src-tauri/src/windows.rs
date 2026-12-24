@@ -112,9 +112,62 @@ pub fn pick_folder(app: &tauri::AppHandle) -> Option<String> {
 }
 
 /// Files Windows runs, rather than opens, when asked to open them.
-const RUNS_WHEN_OPENED: [&str; 19] = [
-    "bat", "cmd", "com", "cpl", "exe", "hta", "jar", "jse", "lnk", "msc", "msi", "msp", "pif",
-    "reg", "scr", "url", "vbe", "vbs", "wsf",
+const RUNS_WHEN_OPENED: &[&str] = &[
+    "ade",
+    "adp",
+    "appinstaller",
+    "application",
+    "appref-ms",
+    "appx",
+    "appxbundle",
+    "bat",
+    "chm",
+    "cmd",
+    "com",
+    "cpl",
+    "diagcab",
+    "exe",
+    "gadget",
+    "hlp",
+    "hta",
+    "inf",
+    "ins",
+    "isp",
+    "jar",
+    "jnlp",
+    "js",
+    "jse",
+    "lnk",
+    "mde",
+    "msc",
+    "msi",
+    "msix",
+    "msixbundle",
+    "msp",
+    "mst",
+    "pif",
+    "ps1",
+    "psc1",
+    "py",
+    "pyc",
+    "pyw",
+    "pyz",
+    "rdp",
+    "reg",
+    "scf",
+    "scr",
+    "sct",
+    "settingcontent-ms",
+    "shb",
+    "url",
+    "vb",
+    "vbe",
+    "vbs",
+    "ws",
+    "wsc",
+    "wsf",
+    "wsh",
+    "xll",
 ];
 
 fn runs_when_opened(path: &str) -> bool {
@@ -393,7 +446,13 @@ mod tests {
 
     #[test]
     fn programs_and_scripts_are_not_opened() {
-        for path in ["C:\\p\\setup.EXE", "C:\\p\\a.b\\run.bat", "/p/x.vbs"] {
+        for path in [
+            "C:\\p\\setup.EXE",
+            "C:\\p\\a.b\\run.bat",
+            "/p/x.vbs",
+            "/p/gulpfile.js",
+            "/p/tool.py",
+        ] {
             assert!(runs_when_opened(path), "{path}");
         }
         for path in ["C:\\p\\main.rs", "C:\\p\\exe", "/p/README.md"] {

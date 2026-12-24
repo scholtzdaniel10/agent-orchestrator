@@ -636,14 +636,17 @@ async fn list_models_offers_each_family_by_short_name_and_exact_version() {
         ids,
         [
             "opus",
+            "claude-opus-5-6",
             "claude-opus-5-5",
             "claude-opus-5",
             "sonnet",
+            "claude-sonnet-5-6",
             "claude-sonnet-5-5",
             "claude-sonnet-5",
             "haiku",
             "claude-haiku-5-5",
             "fable",
+            "claude-fable-5-2",
             "claude-fable-5-1",
         ]
     );

@@ -26,4 +26,4 @@ pub use prefix_store::{PrefixStats, PrefixStore};
 pub use toolpath::{
     ESCALATE, FINAL, Step, Tool, ToolSpec, object_schema, parse_step, step_schema, tools_prompt,
 };
-pub use tools::{DEFAULT_SYSTEM, default_tools};
+pub use tools::{DEFAULT_SYSTEM, default_tools, resolve_under as resolve_in_work_folder};

@@ -1624,6 +1624,10 @@ pub async fn open_file(
 
 #[tauri::command]
 pub async fn reveal_project(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    // Only folders: opening a file here would run it.
+    if !std::path::Path::new(&path).is_dir() {
+        return Err("Folder not found.".to_string());
+    }
     windows::open_path(&app, &path)
 }
 

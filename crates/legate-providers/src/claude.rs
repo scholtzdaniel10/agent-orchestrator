@@ -68,14 +68,17 @@ impl ClaudeAdapter {
         let _ = self;
         vec![
             model("opus", "Opus, newest this CLI knows"),
+            model("claude-opus-5-6", "Opus 5.6"),
             model("claude-opus-5-5", "Opus 5.5"),
             model("claude-opus-5", "Opus 5"),
             model("sonnet", "Sonnet, newest this CLI knows"),
+            model("claude-sonnet-5-6", "Sonnet 5.6"),
             model("claude-sonnet-5-5", "Sonnet 5.5"),
             model("claude-sonnet-5", "Sonnet 5"),
             model("haiku", "Haiku, newest this CLI knows"),
             model("claude-haiku-5-5", "Haiku 5.5"),
             model("fable", "Fable, needs usage credits on Pro"),
+            model("claude-fable-5-2", "Fable 5.2, needs usage credits on Pro"),
             model("claude-fable-5-1", "Fable 5.1, needs usage credits on Pro"),
         ]
     }

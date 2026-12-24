@@ -13,7 +13,33 @@ use tauri::{Manager, WindowEvent};
 
 const UPDATER_ENABLED: bool = false;
 
+/// The installed app has no console, so a panic is also written to `<data dir>/crash.log`.
+fn log_panics() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write;
+        let dir = legate_app::app_data_dir(None);
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("crash.log"))
+        {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs());
+            let trace = std::backtrace::Backtrace::force_capture();
+            let _ = writeln!(
+                file,
+                "{secs} Legate {}: {info}\n{trace}",
+                env!("CARGO_PKG_VERSION")
+            );
+        }
+        default(info);
+    }));
+}
+
 fn main() -> anyhow::Result<()> {
+    log_panics();
     let shell = state::Shell::boot();
     let events_shell = shell.clone();
     let window_shell = shell.clone();

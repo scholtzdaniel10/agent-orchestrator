@@ -1931,7 +1931,13 @@ textarea {
   min-width: 0;
 }
 
-.composer-tools > label:not(.edit-toggle) {
+.composer-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.composer-field > label {
   color: var(--muted);
   font-size: 11px;
   font-weight: 400;
@@ -3416,6 +3422,11 @@ input:not([type='checkbox']):not([type='radio']) {
   background: var(--bot-grok);
 }
 
+.meter-codex,
+.meter-local {
+  background: var(--brand);
+}
+
 .meter-warn {
   background: var(--signal);
 }
@@ -3538,19 +3549,7 @@ textarea.field {
   flex: none;
 }
 
-.bot-lead .bot-body {
-  fill: var(--brand);
-}
-
-.bot-claude .bot-body {
-  fill: var(--brand);
-}
-
-.bot-cursor .bot-body {
-  fill: var(--brand);
-}
-
-.bot-grok .bot-body {
+.bot-body {
   fill: var(--brand);
 }
 
@@ -3646,12 +3645,24 @@ textarea.field {
 }
 
 /* Keep the open terminal's tab readable in a narrow workspace: the controls give up their words first. */
+@container tab-bar (max-width: 760px) {
+  .tab-new-label,
+  .pane-layout-label {
+    display: none;
+  }
+}
+
 @container tab-bar (max-width: 480px) {
   .tab-scroll {
     min-width: 112px;
   }
 
-  .pane-layout-label {
+  .tab-actions {
+    flex: 0 1 auto;
+    overflow-x: auto;
+  }
+
+  .tab-new-plus {
     display: none;
   }
 
@@ -3964,6 +3975,8 @@ textarea.field {
 
 .flow-box.is-lead,
 .flow-box.is-claude,
+.flow-box.is-codex,
+.flow-box.is-local,
 .flow-box.is-cursor,
 .flow-box.is-grok {
   border-color: var(--signal);
@@ -4019,7 +4032,11 @@ textarea.field {
 
 .flow-name.is-lead,
 .flow-name.is-claude,
+.flow-name.is-codex,
+.flow-name.is-local,
 .flow-plan-name.is-claude,
+.flow-plan-name.is-codex,
+.flow-plan-name.is-local,
 .flow-name.is-cursor,
 .flow-plan-name.is-cursor,
 .flow-name.is-grok,
@@ -4138,6 +4155,8 @@ textarea.field {
 }
 
 .flow-wire.is-claude,
+.flow-wire.is-codex,
+.flow-wire.is-local,
 .flow-wire.is-cursor,
 .flow-wire.is-grok {
   stroke: var(--signal);
@@ -4161,6 +4180,8 @@ textarea.field {
 .flow-dot.is-lead,
 .flow-dot.is-router,
 .flow-dot.is-claude,
+.flow-dot.is-codex,
+.flow-dot.is-local,
 .flow-dot.is-cursor,
 .flow-dot.is-grok {
   background: var(--signal);
@@ -9168,16 +9189,8 @@ input, textarea {
 .roman-workspace .drawer-page { padding: 16px; }
 .roman-workspace .workspace-empty { gap: 14px; padding: 32px; }
 .campaign-seal {
-  display: grid;
-  place-items: center;
-  width: 64px;
-  height: 76px;
   margin-bottom: 8px;
-  border: 1px solid var(--standard);
-  border-radius: 4px 4px 24px 24px;
   color: var(--standard);
-  font-family: var(--font-serif);
-  font-size: 38px;
 }
 .campaign-title { font-family: var(--font-serif); font-size: 26px; font-weight: 400; }
 .roman-workspace .workspace-empty-copy { max-width: 34ch; line-height: 1.6; }
@@ -9665,12 +9678,7 @@ input, textarea {
 }
 
 :root[data-theme='sheet'] .campaign-seal {
-  border-radius: 2px;
-  border-color: var(--brand);
-  background: var(--brand);
-  color: #ffffff;
-  font-family: var(--font-ui);
-  font-weight: 700;
+  color: var(--brand);
 }
 
 :root[data-theme='sheet'] .campaign-title {

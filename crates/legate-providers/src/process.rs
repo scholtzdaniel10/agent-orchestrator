@@ -470,7 +470,8 @@ fn detach_group(cmd: &mut Command) {
     }
 }
 
-struct TreeKill {
+/// Ends a command and everything it started, when told to or when dropped while armed.
+pub struct TreeKill {
     pid: u32,
     armed: AtomicBool,
     #[cfg(windows)]
@@ -480,7 +481,7 @@ struct TreeKill {
 }
 
 impl TreeKill {
-    fn attach(child: &Child, pid: u32) -> Self {
+    pub fn attach(child: &Child, pid: u32) -> Self {
         #[cfg(windows)]
         {
             let job = WinJob::create();
@@ -505,7 +506,7 @@ impl TreeKill {
         }
     }
 
-    fn disarm(&self) {
+    pub fn disarm(&self) {
         self.armed.store(false, Ordering::Release);
     }
 

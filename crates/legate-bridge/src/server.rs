@@ -325,8 +325,9 @@ async fn run(listener: TcpListener, app: Router, mut shutdown: watch::Receiver<b
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
                     Err(err) => {
+                        // A reset connection or a moment without free sockets; the bridge stays up.
                         tracing::error!("bridge accept failed: {err}");
-                        break;
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                     }
                 }
             }

@@ -61,7 +61,7 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+B", "Show or hide the panel"),
     (
         "Ctrl+1 … Ctrl+9",
-        "Panel tabs (Files … Goals), in the order they are shown",
+        "Files, Lead, Jobs, Changes, Routines, Usage, Activity, History, Goals",
     ),
     ("Ctrl+Shift+N", "New window"),
     ("Ctrl+Shift+Space", "Go to what has waited longest on you"),
@@ -452,7 +452,7 @@ pub fn SettingsPage(
                                     span { class: "settings-skills",
                                         if let Some(state) = skill_state.clone() {
                                             if state.folders.is_empty() {
-                                                span { class: "settings-muted", "None yet." }
+                                                span { class: "settings-muted", "No folders added. The skills below come with Legate." }
                                             } else {
                                                 ul { class: "settings-projects",
                                                     for folder in state.folders {

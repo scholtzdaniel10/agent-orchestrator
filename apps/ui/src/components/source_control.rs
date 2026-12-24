@@ -79,10 +79,11 @@ pub fn SourceControlPanel(r#where: Option<String>, label: String, refresh_key: S
                 Some(Ok(status)) => {
                     let push_label = if status.upstream.is_some() { "Push" } else { "Publish branch" };
                     let has_changes = !status.uncommitted.is_empty();
+                    let commits_word = if status.commits == 1 { "commit" } else { "commits" };
                     rsx! {
                         p { class: "files-status", "{status.branch} ↑{status.ahead} ↓{status.behind}" }
                         if let Some(base) = &status.base {
-                            p { class: "files-status", "{status.commits} commits vs {base} · +{status.insertions} −{status.deletions}" }
+                            p { class: "files-status", "{status.commits} {commits_word} vs {base} · +{status.insertions} −{status.deletions}" }
                         }
                         form {
                             onsubmit: move |event| {

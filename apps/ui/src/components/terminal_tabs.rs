@@ -180,11 +180,12 @@ pub fn TerminalTabs(
                         span { class: "tab-label", "{review.label}" }
                     }
                 }
-                for id in [ProviderId::Claude, ProviderId::Cursor, ProviderId::Grok] {
+                for id in [ProviderId::Claude, ProviderId::Codex, ProviderId::Cursor, ProviderId::Grok] {
                     button {
                         class: "btn btn-quiet tab-new",
                         disabled: opening,
                         aria_label: "New {worker_label(id)} terminal",
+                        title: "New {worker_label(id)} terminal",
                         onclick: move |_| on_open.call(id.as_str().into()),
                         BotAvatar { bot: BotName::Plan(id), state: BotState::Idle, size: 16.0, title: None }
                         span { class: "tab-new-plus", "+" }
