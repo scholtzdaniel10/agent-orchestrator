@@ -247,8 +247,22 @@ async fn every_screen_opens_and_closes_cleanly() {
     install_bridge(answers());
     mount(ROOT, App);
 
-    // First run: Setup shows over the workspace.
-    wait_for(ROOT, "Setup on first run", || exists(".setup-screen")).await;
+    // First run: Setup shows over the workspace and starts with the introduction.
+    wait_for(ROOT, "the introduction on first run", || {
+        exists(".setup-screen .setup-step")
+    })
+    .await;
+    // Only the main panels are on the rail, plus More. The rest open from there.
+    for tab in DrawerTab::ALL {
+        let button = format!(".command-rail button[title=\"{}\"]", tab.label());
+        assert_eq!(
+            exists(&button),
+            tab.is_main(),
+            "{} on the rail",
+            tab.label()
+        );
+    }
+    click(ROOT, ".command-more", None).await;
     click(ROOT, ".setup-footer button", Some("Skip for now")).await;
     wait_for(ROOT, "Setup to close", || !exists(".setup-screen")).await;
     wait_for(ROOT, "the workspace", || exists(".command-rail")).await;

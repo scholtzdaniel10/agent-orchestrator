@@ -80,8 +80,13 @@ async function waitFor(page, fn, label, timeout = 20000) {
 
 async function clickTab(page, title) {
   const sel = `button.command-destination[title="${title}"]`;
+  await page.waitForSelector(".command-more", { timeout: 10000 });
+  const hidden = !(await page.$(sel));
+  if (hidden) await page.click(".command-more");
   await page.waitForSelector(sel, { timeout: 10000 });
   await page.click(sel);
+  // The open panel stays on the rail, so the pictures show the rail a user normally sees.
+  if (hidden) await page.click(".command-more");
 }
 
 async function shot(page, name) {
@@ -1132,6 +1137,8 @@ const agentTab = await page.evaluateHandle(() =>
 if (agentTab.asElement()) await agentTab.asElement().click();
 await waitFor(page, () => !!document.querySelector(".agent-pane-log, .agent-pane-step"), "the agent pane");
 
+await clickTab(page, "Files");
+await waitFor(page, () => !!document.querySelector('[id="files-dir-src"]'), "the file tree");
 const srcFolder = await page.$('[id="files-dir-src"]');
 if (srcFolder) await srcFolder.click();
 await waitFor(page, () => !!document.querySelector('[id="files-file-src/greeting.rs"]'), "greeting.rs in the tree");
@@ -1162,8 +1169,8 @@ await waitFor(
 await new Promise((r) => setTimeout(r, 400));
 await shot(page, "goals.png");
 
-await clickTab(page, "Proofs");
-await waitFor(page, () => !!document.querySelector(".proofs-cell"), "the proofs panel");
+await clickTab(page, "Benchmark");
+await waitFor(page, () => !!document.querySelector(".proofs-cell"), "the benchmark panel");
 await page.click(".proofs-cell[data-tone='mixed']");
 await waitFor(page, () => !!document.querySelector(".proofs-details pre"), "the runs of a result");
 await new Promise((r) => setTimeout(r, 400));

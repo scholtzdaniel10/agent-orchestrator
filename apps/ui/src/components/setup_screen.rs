@@ -12,8 +12,48 @@ use crate::logic::terminal_bus::TerminalBus;
 use crate::state::{now_ms, use_subscriptions};
 use crate::wire::{Requirement, RequirementId, RequirementState};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Intro,
+    Plans,
+    Project,
+}
+
+/// What a new user needs to know, in the order it happens.
+const HOW_IT_WORKS: [(&str, &str); 3] = [
+    (
+        "You give an order",
+        "Tell the Lead what you want. It reads your code and proposes jobs. In Manual mode, nothing starts until you press Run.",
+    ),
+    (
+        "Agents work side by side",
+        "Each agent that edits works in its own copy of your project, on the plans you already pay for. Watch them in Jobs.",
+    ),
+    (
+        "You check and merge",
+        "Changes shows what each agent did, with the checks Legate ran itself. Merge what you want and discard the rest.",
+    ),
+];
+
+const FIRST_ORDERS: [&str; 3] = [
+    "Explain how this project is put together.",
+    "Find a bug and propose a fix.",
+    "Add tests for the part that has the fewest.",
+];
+
+/// Checks the tools Legate needs. With `intro`, it also says how Legate works first and
+/// helps open a project last.
 #[component]
-pub fn SetupScreen(bus: TerminalBus, on_close: Callback, on_skip: Callback) -> Element {
+pub fn SetupScreen(
+    bus: TerminalBus,
+    #[props(default)] intro: bool,
+    #[props(default)] project: Option<String>,
+    #[props(default)] project_error: Option<String>,
+    #[props(default)] on_open_project: Callback,
+    on_close: Callback,
+    on_skip: Callback,
+) -> Element {
+    let mut step = use_signal(|| if intro { Step::Intro } else { Step::Plans });
     let rows = use_signal(|| None::<Vec<Requirement>>);
     let checked_at = use_signal(|| None::<i64>);
     let checking = use_signal(|| true);
@@ -68,7 +108,8 @@ pub fn SetupScreen(bus: TerminalBus, on_close: Callback, on_skip: Callback) -> E
 
     let ready = rows.read().as_ref().is_some_and(|list| can_work(list));
     let ready_flag = use_hook(|| Rc::new(Cell::new(false)));
-    ready_flag.set(ready);
+    // Escape closes Setup, but not halfway through the introduction.
+    ready_flag.set(ready && !intro);
     use_hook_with_cleanup(
         move || {
             let on_close = on_close;
@@ -107,8 +148,61 @@ pub fn SetupScreen(bus: TerminalBus, on_close: Callback, on_skip: Callback) -> E
     rsx! {
         div { class: "setup-screen", role: "dialog", aria_modal: "true", aria_labelledby: "setup-heading", tabindex: "-1",
             div { class: "setup-inner",
-                h1 { id: "setup-heading", "Set up Legate" }
-                p { "Legate runs your own Claude and Cursor plans through their official command-line tools." }
+                if intro {
+                    p { class: "setup-step", {format!("Step {} of 3", step() as usize + 1)} }
+                }
+                if step() == Step::Intro {
+                    h1 { id: "setup-heading", "Welcome to Legate" }
+                    p { "One Lead puts your AI plans to work, and you decide what gets merged." }
+                    ol { class: "setup-list",
+                        for (title, text) in HOW_IT_WORKS {
+                            li { class: "setup-row", key: "{title}",
+                                span { class: "setup-label", "{title}" }
+                                p { class: "setup-note", "{text}" }
+                            }
+                        }
+                    }
+                    div { class: "setup-footer",
+                        button { class: "btn btn-primary", onclick: move |_| step.set(Step::Plans), "Next: connect your plans" }
+                        button { class: "btn btn-quiet", onclick: move |_| on_skip.call(()), "Skip for now" }
+                    }
+                }
+                if step() == Step::Project {
+                    h1 { id: "setup-heading", "Open a project" }
+                    p { "Pick the folder you want agents to work on. A Git repository works best, because each agent can then get its own copy." }
+                    if let Some(message) = project_error {
+                        p { class: "setup-error", role: "alert", "{message}" }
+                    }
+                    div { class: "setup-row",
+                        div { class: "setup-row-top",
+                            span { class: "setup-label", {project.clone().unwrap_or_else(|| "No project open yet".into())} }
+                            if project.is_some() {
+                                span { class: "setup-mark is-ready", "Open" }
+                            }
+                        }
+                        div { class: "setup-check",
+                            button { class: "btn btn-quiet", onclick: move |_| on_open_project.call(()),
+                                if project.is_some() { "Choose another folder" } else { "Choose a folder" }
+                            }
+                        }
+                    }
+                    div { class: "setup-row",
+                        span { class: "setup-label", "Good first orders for the Lead" }
+                        ul { class: "setup-orders",
+                            for order in FIRST_ORDERS {
+                                li { key: "{order}", "{order}" }
+                            }
+                        }
+                    }
+                    div { class: "setup-footer",
+                        button { class: "btn btn-primary", disabled: project.is_none(), onclick: move |_| on_close.call(()), "Start using Legate" }
+                        button { class: "btn btn-quiet", onclick: move |_| step.set(Step::Plans), "Back" }
+                        button { class: "btn btn-quiet", onclick: move |_| on_skip.call(()), "Skip for now" }
+                    }
+                }
+                if step() == Step::Plans {
+                h1 { id: "setup-heading", if intro { "Connect your plans" } else { "Set up Legate" } }
+                p { "Legate runs your own Claude, Codex and Cursor plans through their official command-line tools." }
                 p { "Sign in to each tool here once — Legate never sees your password or token." }
                 if let Some(message) = message {
                     p { class: "setup-error", "{message}" }
@@ -127,7 +221,7 @@ pub fn SetupScreen(bus: TerminalBus, on_close: Callback, on_skip: Callback) -> E
                                             div { class: "setup-row-name",
                                                 span { class: "setup-label", "{row.label}" }
                                                 if row.need == crate::wire::RequirementNeed::Plan {
-                                                    span { class: "setup-tag", "one of these two is needed" }
+                                                    span { class: "setup-tag", "one plan is needed" }
                                                 }
                                                 if row.need == crate::wire::RequirementNeed::Optional {
                                                     span { class: "setup-tag", "optional" }
@@ -230,7 +324,12 @@ pub fn SetupScreen(bus: TerminalBus, on_close: Callback, on_skip: Callback) -> E
                         }
                     }
                     div { class: "setup-footer",
-                        button { class: "btn btn-primary", disabled: !ready, onclick: move |_| on_close.call(()), "Start using Legate" }
+                        if intro {
+                            button { class: "btn btn-primary", disabled: !ready, onclick: move |_| step.set(Step::Project), "Next: open a project" }
+                            button { class: "btn btn-quiet", onclick: move |_| step.set(Step::Intro), "Back" }
+                        } else {
+                            button { class: "btn btn-primary", disabled: !ready, onclick: move |_| on_close.call(()), "Start using Legate" }
+                        }
                         button { class: "btn btn-quiet", onclick: move |_| on_skip.call(()), "Skip for now" }
                         if !ready {
                             p { class: "hint", "{missing_line(&list)}" }
@@ -238,6 +337,7 @@ pub fn SetupScreen(bus: TerminalBus, on_close: Callback, on_skip: Callback) -> E
                     }
                 } else {
                     p { class: "hint", "Checking…" }
+                }
                 }
             }
         }

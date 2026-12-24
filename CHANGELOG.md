@@ -2,6 +2,9 @@
 
 ## 0.2.0-rc.5 - Rust Windows preview
 
+- The rail shows four panels: Lead, Jobs, Changes and Usage. **More** opens the rest, and a panel under More shows by itself while it is open or needs you. New projects open on the Lead.
+- A first start now begins with a short introduction: how Legate works, connecting your plans, then opening a project. Settings → Agents → Open setup shows it again.
+- The Proofs tab is now called Benchmark, so it is not mistaken for the Proof card in Changes.
 - Each plan in Usage has an on/off switch. Legate never checks or routes to a plan that's off, and turning one back on wakes it. A resting plan has a **Wake now** button.
 - A job that names a plan that is missing, signed out, off or resting goes to the next available plan instead of failing, and says why. When a CLI disappears mid-session, its jobs move to the next plan.
 - A Fable credit limit no longer rests the whole Claude plan.

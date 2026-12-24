@@ -46,7 +46,7 @@ pub fn ProofsPanel(project: String) -> Element {
     else {
         return rsx! {
             div { class: "proofs-pane",
-                h3 { class: "proofs-heading", "No proof studies yet" }
+                h3 { class: "proofs-heading", "No benchmark studies yet" }
                 p { class: "hint",
                     "A study gives each agent the same programs to write and prove, and the Rattle verifier judges them. Open the Rattlr project and run "
                     code { "python rattlr/run.py" }

@@ -1,4 +1,4 @@
-//! How the Proofs tab words and sums up the runs of a study.
+//! How the Benchmark tab words and sums up the runs of a study.
 
 use legate_core::studies::{Study, StudyRun};
 

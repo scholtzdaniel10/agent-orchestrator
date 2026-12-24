@@ -21,7 +21,7 @@ const PANELS: [(&str, &str); 12] = [
     ("history", "History"),
     ("goals", "Goals"),
     ("source", "Source control"),
-    ("proofs", "Proofs"),
+    ("proofs", "Benchmark"),
 ];
 
 pub fn on_event(shell: &Shell, window: &tauri::Window, event: &WindowEvent) {

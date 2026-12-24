@@ -54,6 +54,15 @@ pub fn App() -> Element {
     // A rail icon being dragged to a dock, and whether the click that ends a drag is swallowed.
     let mut rail_drag = use_signal(|| None::<RailDrag>);
     let mut rail_dragged = use_signal(|| false);
+    let mut rail_more = use_signal(|| {
+        layout::LayoutStore::get_item(&WebStore, RAIL_MORE_KEY)
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("1")
+    });
+    // Setup starts with the introduction on a first run and when opened from Settings.
+    let mut setup_intro = use_signal(|| !setup_seen::setup_seen(Some(&WebStore)));
     // A panel's Move menu: which panel, and where to draw the menu.
     let mut move_menu = use_signal(|| None::<(DrawerTab, f64, f64)>);
     // CLI updates the last check found, for the badge on Settings.
@@ -249,6 +258,112 @@ pub fn App() -> Element {
     let sidebar_max = layout::max_size(SizeKey::Sidebar, displayed, view, flags);
     let drawer_max = layout::max_size(SizeKey::Drawer, displayed, view, flags);
 
+    let screens_waiting = crate::logic::screens::waiting_for_person(&store.screens.read());
+    let screens_open = crate::logic::screens::open_count(&store.screens.read());
+    let goals_waiting = store.goals_waiting.read().len();
+    let on_show = |tab: DrawerTab| {
+        let dock = layout::dock_of(&docks, tab);
+        let visible = match dock {
+            DockId::Right => frame.drawer_open,
+            DockId::Left => frame.sidebar_shown,
+            DockId::Top | DockId::Bottom => true,
+        };
+        visible && active_in(&frame, &docks, dock) == Some(tab)
+    };
+    // A panel under More still shows while it is open or has something for you.
+    let extra_tabs: Vec<DrawerTab> = DrawerTab::ALL
+        .into_iter()
+        .filter(|tab| !tab.is_main())
+        .filter(|tab| {
+            rail_more()
+                || on_show(*tab)
+                || (*tab == DrawerTab::Screens && screens_open > 0)
+                || (*tab == DrawerTab::Goals && goals_waiting > 0)
+        })
+        .collect();
+    let rail_item = |tab: DrawerTab| {
+        let selected = on_show(tab);
+        rsx! {
+            button {
+                    key: "{tab.as_str()}",
+                class: if selected { "command-destination is-active" } else { "command-destination" },
+                r#type: "button",
+                aria_pressed: "{selected}",
+                title: "{tab.label()}",
+                onclick: move |_| {
+                    // A drag to a dock ends in a click on the icon; it is not an "open".
+                    if *rail_dragged.peek() {
+                        rail_dragged.set(false);
+                        return;
+                    }
+                    open_tab(layout, store, tab);
+                },
+                onpointerdown: move |event| {
+                    let Some(pointer) = event.try_as_web_event() else { return; };
+                    // Crabd's panels are its arms: they stay where they are.
+                    if crab || !pointer.is_primary() || pointer.button() != 0 {
+                        return;
+                    }
+                    let Some(target) = pointer.target().and_then(|target| target.dyn_into::<web_sys::Element>().ok()) else { return; };
+                    let id = pointer.pointer_id();
+                    if target.set_pointer_capture(id).is_err() {
+                        return;
+                    }
+                    let point = event.client_coordinates();
+                    rail_drag.set(Some(RailDrag { tab, pointer: id, x: point.x, y: point.y, moved: false, over: None }));
+                },
+                onpointermove: move |event| {
+                    let Some(mut drag) = *rail_drag.peek() else { return; };
+                    if event.pointer_id() != drag.pointer {
+                        return;
+                    }
+                    let point = event.client_coordinates();
+                    if !drag.moved && (point.x - drag.x).hypot(point.y - drag.y) < RAIL_DRAG_START {
+                        return;
+                    }
+                    drag.moved = true;
+                    drag.over = drop_zone_at(point.x, point.y);
+                    if *rail_drag.peek() != Some(drag) {
+                        rail_drag.set(Some(drag));
+                    }
+                },
+                onpointerup: move |event| {
+                    let Some(drag) = *rail_drag.peek() else { return; };
+                    if event.pointer_id() != drag.pointer {
+                        return;
+                    }
+                    rail_drag.set(None);
+                    if drag.moved {
+                        rail_dragged.set(true);
+                        if let Some(dock) = drag.over {
+                            move_panel(layout, store, drag.tab, dock);
+                        }
+                    }
+                },
+                onpointercancel: move |_| rail_drag.set(None),
+                TabIcon { tab: tab }
+                span { "{tab.label()}" }
+                if tab == DrawerTab::Jobs && running + queued > 0 {
+                    span { class: "command-count", "{running + queued}" }
+                }
+                if tab == DrawerTab::Screens && screens_waiting > 0 {
+                    span { class: "command-count is-asking", aria_label: "An agent is waiting for you", "!" }
+                } else if tab == DrawerTab::Screens && screens_open > 0 {
+                    span { class: "command-count", "{screens_open}" }
+                }
+                if tab == DrawerTab::Goals && goals_waiting > 0 {
+                    span { class: "command-count", "{goals_waiting}" }
+                }
+                if tab == DrawerTab::Lead && lead_busy {
+                    span { class: "command-busy", aria_label: "Lead is working" }
+                }
+                if tab == DrawerTab::Changes && !changes.is_empty() {
+                    span { class: "command-count", "{changes.len()}" }
+                }
+            }
+        }
+    };
+
     rsx! {
         div { class: "{app_class} roman-workspace", style: "{app_style}",
             header { class: "app-header", onmousedown: move |event| drag_window(&event),
@@ -344,94 +459,28 @@ pub fn App() -> Element {
             div { class: "app-body",
                 nav { class: "command-rail", aria_label: "Workspace tools",
                     div { class: "command-rail-scroll",
-                        for tab in DrawerTab::ALL {
-                            {
-                                let dock = layout::dock_of(&docks, tab);
-                                let visible = match dock {
-                                    DockId::Right => frame.drawer_open,
-                                    DockId::Left => frame.sidebar_shown,
-                                    DockId::Top | DockId::Bottom => true,
-                                };
-                                let selected = visible && active_in(&frame, &docks, dock) == Some(tab);
-                                rsx! {
-                                    button {
-                                        class: if selected { "command-destination is-active" } else { "command-destination" },
-                                        r#type: "button",
-                                        aria_pressed: "{selected}",
-                                        title: "{tab.label()}",
-                                        onclick: move |_| {
-                                            // A drag to a dock ends in a click on the icon; it is not an "open".
-                                            if *rail_dragged.peek() {
-                                                rail_dragged.set(false);
-                                                return;
-                                            }
-                                            open_tab(layout, store, tab);
-                                        },
-                                        onpointerdown: move |event| {
-                                            let Some(pointer) = event.try_as_web_event() else { return; };
-                                            // Crabd's panels are its arms: they stay where they are.
-                                            if crab || !pointer.is_primary() || pointer.button() != 0 {
-                                                return;
-                                            }
-                                            let Some(target) = pointer.target().and_then(|target| target.dyn_into::<web_sys::Element>().ok()) else { return; };
-                                            let id = pointer.pointer_id();
-                                            if target.set_pointer_capture(id).is_err() {
-                                                return;
-                                            }
-                                            let point = event.client_coordinates();
-                                            rail_drag.set(Some(RailDrag { tab, pointer: id, x: point.x, y: point.y, moved: false, over: None }));
-                                        },
-                                        onpointermove: move |event| {
-                                            let Some(mut drag) = *rail_drag.peek() else { return; };
-                                            if event.pointer_id() != drag.pointer {
-                                                return;
-                                            }
-                                            let point = event.client_coordinates();
-                                            if !drag.moved && (point.x - drag.x).hypot(point.y - drag.y) < RAIL_DRAG_START {
-                                                return;
-                                            }
-                                            drag.moved = true;
-                                            drag.over = drop_zone_at(point.x, point.y);
-                                            if *rail_drag.peek() != Some(drag) {
-                                                rail_drag.set(Some(drag));
-                                            }
-                                        },
-                                        onpointerup: move |event| {
-                                            let Some(drag) = *rail_drag.peek() else { return; };
-                                            if event.pointer_id() != drag.pointer {
-                                                return;
-                                            }
-                                            rail_drag.set(None);
-                                            if drag.moved {
-                                                rail_dragged.set(true);
-                                                if let Some(dock) = drag.over {
-                                                    move_panel(layout, store, drag.tab, dock);
-                                                }
-                                            }
-                                        },
-                                        onpointercancel: move |_| rail_drag.set(None),
-                                        TabIcon { tab: tab }
-                                        span { "{tab.label()}" }
-                                        if tab == DrawerTab::Jobs && running + queued > 0 {
-                                            span { class: "command-count", "{running + queued}" }
-                                        }
-                                        if tab == DrawerTab::Screens && crate::logic::screens::waiting_for_person(&store.screens.read()) > 0 {
-                                            span { class: "command-count is-asking", aria_label: "An agent is waiting for you", "!" }
-                                        } else if tab == DrawerTab::Screens && crate::logic::screens::open_count(&store.screens.read()) > 0 {
-                                            span { class: "command-count", "{crate::logic::screens::open_count(&store.screens.read())}" }
-                                        }
-                                        if tab == DrawerTab::Goals && !store.goals_waiting.read().is_empty() {
-                                            span { class: "command-count", "{store.goals_waiting.read().len()}" }
-                                        }
-                                        if tab == DrawerTab::Lead && lead_busy {
-                                            span { class: "command-busy", aria_label: "Lead is working" }
-                                        }
-                                        if tab == DrawerTab::Changes && !changes.is_empty() {
-                                            span { class: "command-count", "{changes.len()}" }
-                                        }
-                                    }
-                                }
+                        for tab in DrawerTab::MAIN {
+                            {rail_item(tab)}
+                        }
+                        button {
+                            class: "command-destination command-more",
+                            r#type: "button",
+                            aria_expanded: "{rail_more}",
+                            title: if rail_more() { "Show fewer panels" } else { "Show every panel" },
+                            onclick: move |_| {
+                                let open = !rail_more();
+                                rail_more.set(open);
+                                let _ = layout::LayoutStore::set_item(&mut WebStore, RAIL_MORE_KEY, if open { "1" } else { "0" });
+                            },
+                            svg { class: "tab-icon", view_box: "0 0 16 16", fill: "currentColor", "aria-hidden": "true",
+                                circle { cx: "3.5", cy: "8", r: "1.3" }
+                                circle { cx: "8", cy: "8", r: "1.3" }
+                                circle { cx: "12.5", cy: "8", r: "1.3" }
                             }
+                            span { if rail_more() { "Less" } else { "More" } }
+                        }
+                        for tab in extra_tabs {
+                            {rail_item(tab)}
                         }
                     }
                     button {
@@ -733,6 +782,7 @@ pub fn App() -> Element {
                         on_remove_project: Callback::new(move |path: String| remove_project(store, path)),
                         on_open_setup: Callback::new(move |_| {
                             settings_open.set(false);
+                            setup_intro.set(true);
                             store.setup_open.set(true);
                         }),
                         on_lead_changed: Callback::new(move |_| store.settings_nonce.with_mut(|n| *n += 1)),
@@ -753,8 +803,21 @@ pub fn App() -> Element {
                 ErrorBoundary { class_name: Some("setup-slot".into()),
                     SetupScreen {
                         bus: store.bus.read().clone(),
-                        on_close: Callback::new(move |_| finish_setup(store)),
-                        on_skip: Callback::new(move |_| finish_setup(store)),
+                        intro: setup_intro(),
+                        project: project.as_ref().map(|item| folder_name(&item.path)),
+                        project_error: store.error.read().clone(),
+                        on_open_project: Callback::new(move |_| choose_project(store, layout)),
+                        on_close: Callback::new(move |_| {
+                            if setup_intro() {
+                                open_tab(layout, store, DrawerTab::Lead);
+                            }
+                            setup_intro.set(false);
+                            finish_setup(store);
+                        }),
+                        on_skip: Callback::new(move |_| {
+                            setup_intro.set(false);
+                            finish_setup(store);
+                        }),
                     }
                 }
             }
@@ -2315,6 +2378,8 @@ struct RailDrag {
     moved: bool,
     over: Option<DockId>,
 }
+
+const RAIL_MORE_KEY: &str = "orch.railMore";
 
 /// How far the pointer moves before a press on a rail icon becomes a drag.
 const RAIL_DRAG_START: f64 = 6.0;

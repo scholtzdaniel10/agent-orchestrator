@@ -5928,6 +5928,19 @@ p.proofs-pane {
   line-height: 1.45;
 }
 
+.setup-screen .setup-step {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.setup-orders {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 .setup-error {
   color: var(--bad);
 }

@@ -112,6 +112,13 @@ impl DrawerTab {
         Self::Proofs,
     ];
 
+    /// The panels the rail always shows. The rest sit under More.
+    pub const MAIN: [Self; 4] = [Self::Lead, Self::Jobs, Self::Changes, Self::Usage];
+
+    pub fn is_main(self) -> bool {
+        Self::MAIN.contains(&self)
+    }
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Files => "files",
@@ -142,7 +149,7 @@ impl DrawerTab {
             Self::History => "History",
             Self::Goals => "Goals",
             Self::Source => "Source control",
-            Self::Proofs => "Proofs",
+            Self::Proofs => "Benchmark",
         }
     }
 
@@ -270,7 +277,7 @@ pub fn default_layout() -> LayoutState {
         sizes: DEFAULT_SIZES,
         sidebar_shown: true,
         drawer_open: true,
-        drawer_tab: DrawerTab::Files,
+        drawer_tab: DrawerTab::Lead,
         pane_layout: PaneLayoutId::Auto,
         pane_sizes: BTreeMap::new(),
         tab_order: DrawerTab::ALL.to_vec(),
@@ -1078,7 +1085,7 @@ mod tests {
         );
         assert_eq!(
             parse_layout(&json!({ "drawerTab": "flow" })).drawer_tab,
-            DrawerTab::Files
+            DrawerTab::Lead
         );
         assert_eq!(
             parse_layout(&json!({ "paneLayout": "auto" })).pane_layout,
@@ -1102,7 +1109,7 @@ mod tests {
         assert_eq!(parsed.sizes.drawer, DEFAULT_SIZES.drawer);
         assert!(!parsed.sidebar_shown);
         assert!(parsed.drawer_open);
-        assert_eq!(parsed.drawer_tab, DrawerTab::Files);
+        assert_eq!(parsed.drawer_tab, DrawerTab::Lead);
         assert_eq!(parsed.pane_layout, PaneLayoutId::TwoSide);
     }
 

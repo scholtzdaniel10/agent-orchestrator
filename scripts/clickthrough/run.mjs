@@ -424,7 +424,9 @@ async function step(name, action, client = main) {
 async function panel(id) {
   const tab = inventory.tabs.find((tab) => tab.id === id);
   assert(tab, `Uncovered panel: ${id}`);
-  await click(`.command-rail button[title=${JSON.stringify(tab.label)}]`);
+  const button = `.command-rail button[title=${JSON.stringify(tab.label)}]`;
+  if (!await main.evaluate(`!!${find(button)}`)) await click('.command-more');
+  await click(button);
   await waitFor(`${find('.drawer .inspector-heading h2', tab.label)}`, `${tab.label} inspector`);
   await waitFor(`ct.all('.drawer .drawer-page:not(.is-hidden)').some(el => el.innerText.trim().length)`, `${tab.label} content`);
 }
@@ -509,13 +511,18 @@ async function seedSearchJob() {
 }
 
 async function setupCheck(client = main) {
+  // A first run, and Settings, start with the introduction.
+  await waitFor(`${find('.setup-footer button', 'Next: connect your plans')} || ${find('.setup-check button', 'Re-check')}`, 'Setup', client, 30_000);
+  if (await client.evaluate(`!!${find('.setup-footer button', 'Next: connect your plans')}`)) {
+    await click('.setup-footer button', 'Next: connect your plans', client);
+  }
   await waitFor(`ct.all('.setup-row').length >= 5 && ${find('.setup-check button', 'Re-check')}`, 'completed Setup checks', client, 30_000);
   const rows = await client.evaluate(`ct.all('.setup-row').map(row => ({ label: ct.text(row.querySelector('.setup-label')), state: ct.text(row.querySelector('.setup-mark')) }))`);
   for (const label of ['Claude Code CLI', 'Codex CLI', 'Cursor CLI']) {
     assert.equal(rows.find((row) => row.label === label)?.state, 'Not installed', `${label} should be missing on CI`);
   }
   assert.equal(rows.find((row) => row.label === 'Git')?.state, 'Ready');
-  assert(await client.evaluate(`${find('.setup-footer button', 'Start using Legate')}?.disabled`), 'Setup must require an installed agent');
+  assert(await client.evaluate(`(${find('.setup-footer button', 'Start using Legate')} ?? ${find('.setup-footer button', 'Next: open a project')})?.disabled`), 'Setup must require an installed agent');
 }
 
 async function newWindow(prefix, compact) {

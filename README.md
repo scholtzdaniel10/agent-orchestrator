@@ -33,7 +33,7 @@ It is a **Rust** workspace: a Tauri 2 + Dioxus desktop app and a `legate` comman
 
 ![The window: projects and worktrees on the left, a live agent in the centre, files on the right](docs/screenshot.png)
 
-The window is a workspace. Projects and their worktrees sit on the left, agents work in the centre, and a panel on the right holds Files, the Lead, Jobs, Screens, Changes, Routines, Usage, Activity, History, Goals, Source control and Proofs. **Layout** puts the panels on the right (Classic), under the projects (Side), below the terminals (Bottom) or out of the way (Focus); drag a rail icon to an edge, or pop a panel out into its own window. **Files** has a built-in editor, and **Source control** commits, pushes and opens pull requests. **Proofs** shows the results of [Rattlr](rattlr/README.md), a benchmark that lets a verifier judge what each agent wrote.
+The window is a workspace. Projects and their worktrees sit on the left, agents work in the centre, and a panel on the right holds the rest. The rail always shows **Lead**, **Jobs**, **Changes** and **Usage**; **More** opens Files, Screens, Routines, Activity, History, Goals, Source control and Benchmark. A panel under More shows by itself while it is open, while an agent has a screen, or when a goal waits for you. **Layout** puts the panels on the right (Classic), under the projects (Side), below the terminals (Bottom) or out of the way (Focus); drag a rail icon to an edge, or pop a panel out into its own window. **Files** has a built-in editor, and **Source control** commits, pushes and opens pull requests. **Benchmark** shows the results of [Rattlr](rattlr/README.md), a benchmark that lets a verifier judge what each agent wrote.
 
 ### Themes
 
@@ -268,6 +268,10 @@ Git, then at least one worker:
 | Cursor CLI | `irm 'https://cursor.com/install?win32=true' \| iex` | `curl https://cursor.com/install -fsS \| bash` | `agent login` |
 | GitHub CLI (optional) | `winget install --id GitHub.cli -e` | macOS: `brew install gh`; Debian/Ubuntu: `sudo apt install gh` | `gh auth login` |
 | Local | Run [Ollama](https://ollama.com) or llama-server | same | none |
+
+The first start walks you through three steps: how Legate works, connecting your plans, and opening a project. **Settings → Agents → Open setup** shows it again.
+
+![Welcome to Legate: you give an order, agents work side by side, you check and merge](docs/welcome.png)
 
 You sign in to each cloud tool yourself. Legate never sees a password or token. Setup in the desktop app lists these tools and their install commands.
 

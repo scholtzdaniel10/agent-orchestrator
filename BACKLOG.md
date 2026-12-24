@@ -17,9 +17,12 @@ The rule: finish the product first, then cut one release at the end. Until then 
 4. macOS and Linux builds.
 5. Open a pull request against real GitHub from an installed build.
 
+## Next after 1.0
+
+- Run agents on a remote machine over SSH. Decided: this stays on the plan.
+
 ## Later (not decided for 1.0)
 
-- Run agents on a remote machine over SSH.
 - Browser tools.
 - Linear.
 - A mobile companion.
