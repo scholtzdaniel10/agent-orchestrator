@@ -3666,7 +3666,11 @@ textarea.field {
     display: none;
   }
 
-  .pane-pic {
+  .tab-actions .pane-layout-picker {
+    gap: 2px;
+  }
+
+  .pane-layout-picker .pane-pic:not(:has(.pane-pic-auto)) {
     width: 22px;
   }
 }
