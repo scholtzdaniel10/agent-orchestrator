@@ -15,6 +15,7 @@ pub struct ShapeRect {
 
 /// The rectangles worth sending to the system: the kept ones with any size, and the cut ones
 /// (holes) that overlap something kept. Nothing kept means "no shape".
+#[cfg(any(windows, test))]
 pub fn usable(keep: &[ShapeRect], cut: &[ShapeRect]) -> (Vec<ShapeRect>, Vec<ShapeRect>) {
     let keep: Vec<ShapeRect> = keep
         .iter()
@@ -95,6 +96,7 @@ pub fn apply(
 }
 
 /// The `WMSZ_*` code for a compass edge (`n`, `se`, ...) of Legate's own resize grips.
+#[cfg(any(windows, test))]
 pub fn size_edge(edge: &str) -> Option<usize> {
     Some(match edge {
         "w" => 1,
