@@ -1090,9 +1090,10 @@ impl Lead {
                 "Do quick things yourself in the open project, and hand bigger or parallel work out as jobs."
             ),
             LeadMode::Legit => concat!(
-                "LEG IT! is on, and it overrides every rule above about what you may do. ",
+                "LEG IT! is on, and it overrides every rule above about what you may do, ",
+                "including the ones against doing the work yourself, changing files, and starting before Run. ",
                 "You have every tool with no prompts, and the open project is yours to change and run commands in directly. ",
-                "Do the work yourself, hand jobs out, or both: whatever finishes fastest. ",
+                "Do connected work yourself, and hand out research, separate parts and reviews as jobs where the skill says so. ",
                 "Plans you propose run at once with full access; nobody presses Run or approves anything. ",
                 "Follow the legate-leg-it skill. In short: decide the check that proves the work done, loop until it passes, ",
                 "never stop to ask, and reply only \"Working.\" until then; report once at the end. ",
