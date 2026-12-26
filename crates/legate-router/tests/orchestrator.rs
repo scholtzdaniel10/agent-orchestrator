@@ -414,6 +414,22 @@ fn runners(adapters: &[Rc<FakeAdapter>]) -> Vec<Rc<dyn Runner>> {
         .collect()
 }
 
+/// Leaves Cursor too little allowance to take jobs only because Claude is busy, so that jobs
+/// started together stay on Claude. It can still take over when Claude reaches its limit.
+fn nearly_spend_cursor(store: &Store) {
+    store
+        .save_windows(
+            "cursor",
+            &[legate_store::NewWindow {
+                name: "reported".to_string(),
+                utilization: 0.85,
+                resets_at: Some(4_000_000_000_000),
+            }],
+            1_700_000_000_000,
+        )
+        .unwrap();
+}
+
 async fn with_orch<F, Fut>(adapters: Vec<Rc<FakeAdapter>>, opts: Opts, body: F)
 where
     F: FnOnce(Rc<Orchestrator>, Rc<Store>) -> Fut,
@@ -1718,6 +1734,7 @@ fn a_fable_limit_fails_the_chosen_job_and_requeues_an_automatic_job_without_rest
             ..Opts::default()
         };
         with_orch(vec![claude, cursor], opts, |orch, store| async move {
+            nearly_spend_cursor(&store);
             let sibling = go_on(&orch, JobType::Planning, "keep working", ProviderId::Claude);
             let chosen = go_on(&orch, JobType::Planning, "use Fable", ProviderId::Claude);
             wait_for(|| orch.get(&chosen.id).unwrap().status == JobStatus::Failed).await;
@@ -1848,6 +1865,7 @@ fn a_chosen_job_that_hits_its_limit_fails_and_a_sibling_fails_over() {
             vec![claude.clone(), cursor.clone()],
             opts,
             |orch, store| async move {
+                nearly_spend_cursor(&store);
                 let chosen = go_on(&orch, JobType::Planning, "pinned", ProviderId::Claude);
                 assert_eq!(chosen.reason.as_deref(), Some("chosen"));
                 let sibling = go(&orch, JobType::Planning, "sibling");
@@ -2636,22 +2654,27 @@ fn a_limit_with_two_running_jobs_fails_over_both_once() {
         let mut opts = Opts::default();
         opts.clock = Some(clock_at(now));
         opts.rules = Some(rules_with(2));
-        with_orch(vec![claude, cursor.clone()], opts, |orch, _| async move {
-            let first = go(&orch, JobType::Planning, "alpha");
-            let second = go(&orch, JobType::Planning, "beta");
-            assert_eq!(orch.workers()[0].running, 2);
-            held.trip();
-            orch.idle().await;
-            let first = orch.get(&first.id).unwrap();
-            let second = orch.get(&second.id).unwrap();
-            assert_eq!(first.status, JobStatus::Done);
-            assert_eq!(first.provider, Some(ProviderId::Cursor));
-            assert_eq!(first.failed_over, vec![ProviderId::Claude]);
-            assert_eq!(second.status, JobStatus::Done);
-            assert_eq!(second.provider, Some(ProviderId::Cursor));
-            assert_eq!(second.failed_over, vec![ProviderId::Claude]);
-            assert_eq!(cursor.received.borrow().len(), 2);
-        })
+        with_orch(
+            vec![claude, cursor.clone()],
+            opts,
+            |orch, store| async move {
+                nearly_spend_cursor(&store);
+                let first = go(&orch, JobType::Planning, "alpha");
+                let second = go(&orch, JobType::Planning, "beta");
+                assert_eq!(orch.workers()[0].running, 2);
+                held.trip();
+                orch.idle().await;
+                let first = orch.get(&first.id).unwrap();
+                let second = orch.get(&second.id).unwrap();
+                assert_eq!(first.status, JobStatus::Done);
+                assert_eq!(first.provider, Some(ProviderId::Cursor));
+                assert_eq!(first.failed_over, vec![ProviderId::Claude]);
+                assert_eq!(second.status, JobStatus::Done);
+                assert_eq!(second.provider, Some(ProviderId::Cursor));
+                assert_eq!(second.failed_over, vec![ProviderId::Claude]);
+                assert_eq!(cursor.received.borrow().len(), 2);
+            },
+        )
         .await;
     });
 }
@@ -3010,6 +3033,7 @@ fn critical_memory_stops_only_the_newest_job_without_failover() {
             vec![claude, cursor.clone()],
             opts,
             |orch, store| async move {
+                nearly_spend_cursor(&store);
                 let oldest = go_on(&orch, JobType::Planning, "oldest", ProviderId::Claude);
                 let newest = go(&orch, JobType::Planning, "newest");
                 clock.tick(5_000);

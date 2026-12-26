@@ -30,6 +30,10 @@ pub const REASON_ONLY: &str = "only plan available";
 pub const REASON_EXPIRING: &str = "allowance expiring";
 pub const REASON_FIRST: &str = "first choice";
 pub const REASON_BEHIND: &str = "behind pace";
+pub const REASON_SPREAD: &str = "other plan busy";
+
+/// Least headroom an idle plan needs before a job goes there because a better plan is busy.
+const SPREAD_HEADROOM: f64 = 0.2;
 pub const REASON_HEADROOM: &str = "more headroom";
 
 #[derive(Debug, thiserror::Error)]
@@ -597,7 +601,34 @@ pub(crate) fn decide(
             break;
         }
     }
+    // Jobs that run together go to different plans: a busy plan gives way to a less busy one.
+    // Allowance about to expire is still used first, and the local model is never a stand-in.
+    let mut spread = false;
+    if !rows[winner_at].at_risk {
+        for (index, row) in rows.iter().enumerate() {
+            if row.score <= 0.0
+                || row.headroom < SPREAD_HEADROOM
+                || row.provider == ProviderId::Local
+            {
+                continue;
+            }
+            let load = jobs_on_plan(running, row.provider);
+            let held = jobs_on_plan(running, rows[winner_at].provider);
+            if load < limit
+                && (load < held || (spread && load == held && row.score > rows[winner_at].score))
+            {
+                winner_at = index;
+                spread = true;
+            }
+        }
+    }
     let winner = &rows[winner_at];
+    if spread {
+        return Some(Pick {
+            provider: winner.provider,
+            reason: REASON_SPREAD,
+        });
+    }
     Some(Pick {
         provider: winner.provider,
         reason: pick_reason(job, winner, rows, rules),

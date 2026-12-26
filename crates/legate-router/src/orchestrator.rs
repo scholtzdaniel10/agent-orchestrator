@@ -992,6 +992,10 @@ impl Orchestrator {
         for (id, jobs) in &self.inner.borrow().running {
             counts.set(*id, u32::try_from(jobs.len()).unwrap_or(u32::MAX));
         }
+        // Jobs waiting for memory or their turn to start will run on that plan too.
+        for (id, queue) in &self.inner.borrow().queues {
+            counts.add(*id, u32::try_from(queue.len()).unwrap_or(u32::MAX));
+        }
         counts
     }
 

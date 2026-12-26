@@ -602,6 +602,66 @@ fn pick_prefers_first_choice_then_fit_times_headroom() {
 }
 
 #[test]
+fn jobs_that_run_together_spread_across_plans() {
+    let rules = rules();
+    let store = memory();
+    save(
+        &store,
+        ProviderId::Claude,
+        &[window("reported", 0.15, NOW + 1)],
+        NOW,
+    );
+    let all = [
+        ProviderId::Claude,
+        ProviderId::Codex,
+        ProviderId::Cursor,
+        ProviderId::Grok,
+        ProviderId::Local,
+    ];
+    let mut running = RunningCounts::default();
+    let mut picked = Vec::new();
+    for _ in 0..4 {
+        let pick = pick_provider(JobType::Planning, &all, &store, &rules, NOW, &[], &running)
+            .unwrap()
+            .unwrap();
+        running.add(pick, 1);
+        picked.push(pick);
+    }
+    assert_eq!(
+        picked,
+        vec![
+            ProviderId::Claude,
+            ProviderId::Codex,
+            ProviderId::Cursor,
+            ProviderId::Claude
+        ]
+    );
+
+    // A nearly spent plan does not take a job only because it is idle.
+    save(
+        &store,
+        ProviderId::Cursor,
+        &[window("reported", 0.9, NOW + 1)],
+        NOW,
+    );
+    let mut claude_busy = RunningCounts::default();
+    claude_busy.set(ProviderId::Claude, 1);
+    assert_eq!(
+        pick_provider(
+            JobType::Planning,
+            &[ProviderId::Claude, ProviderId::Cursor],
+            &store,
+            &rules,
+            NOW,
+            &[],
+            &claude_busy
+        )
+        .unwrap(),
+        Some(ProviderId::Claude)
+    );
+}
+
+#[test]
 fn plan_usage_estimates_weight_when_no_windows_are_stored() {
     let rules = rules();
     let store = memory();
