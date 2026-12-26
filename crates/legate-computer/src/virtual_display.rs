@@ -739,10 +739,12 @@ fn xvfb_script(display: u32, width: u32, height: u32) -> String {
 }
 
 fn wait_socket_script(display: u32) -> String {
+    // WSL mounts /tmp/.X11-unix read-only, so Xvfb there only has the abstract socket.
     // `exit` would end the persistent shell. The last `[` is the status instead.
     format!(
         "found=1; i=0; while [ \"$i\" -lt 50 ]; do \
-         if [ -S /tmp/.X11-unix/X{display} ]; then found=0; break; fi; \
+         if [ -S /tmp/.X11-unix/X{display} ] || \
+         grep -qs '@/tmp/.X11-unix/X{display}$' /proc/net/unix; then found=0; break; fi; \
          i=$((i + 1)); sleep 0.2; done; [ \"$found\" -eq 0 ]"
     )
 }
@@ -1372,6 +1374,13 @@ fn probe_timeout(host: &Host) -> Duration {
 
 fn wsl_failure_note(distro: Option<&str>, stderr: &str) -> String {
     let lower = stderr.to_ascii_lowercase();
+    // Docker Desktop's own distro, often the default, is a bare system without bash.
+    if lower.contains("bash: not found") {
+        return "This WSL distro has no bash (Docker Desktop's own distro is like that). \
+                Install Ubuntu with: wsl --install Ubuntu. Then make it the default with: \
+                wsl --set-default Ubuntu"
+            .to_string();
+    }
     let missing = lower.contains("no distribution")
         || lower.contains("was not found")
         || lower.contains("no installed distributions")
@@ -2035,6 +2044,10 @@ mod tests {
                 "There is no distribution with the supplied name."
             ),
             "The WSL distro 'Ubuntu' does not exist."
+        );
+        assert!(
+            super::wsl_failure_note(None, "/bin/sh: bash: not found")
+                .contains("wsl --set-default Ubuntu")
         );
         assert_eq!(
             super::missing_from_probe("Xvfb\n\nxdotool\n"),
