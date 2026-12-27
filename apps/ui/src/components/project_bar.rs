@@ -1757,9 +1757,11 @@ fn project_entries(
     );
     remove.separator = true;
     remove.danger = true;
-    remove.disabled = active;
-    remove.title = if active {
-        "Switch to another project first".into()
+    remove.disabled = projects.len() < 2;
+    remove.title = if remove.disabled {
+        "This is your only project. Add another one first.".into()
+    } else if active {
+        "Opens another project and takes this one off the list. The folder is not deleted.".into()
     } else {
         "Removes it from this list. The folder is not deleted.".into()
     };

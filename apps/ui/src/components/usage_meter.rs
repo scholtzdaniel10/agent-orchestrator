@@ -231,9 +231,9 @@ fn CursorReading(plan_id: ProviderId, now: i64) -> Element {
         .filter(|value| value.is_finite() && (0.0..=100.0).contains(value));
     rsx! {
         details { class: "cursor-reading",
-            summary { "Update dashboard reading" }
+            summary { "Set the reading by hand" }
             div { class: "cursor-reading-body",
-                p { class: "hint", "Copy the used percentage from your Cursor dashboard." }
+                p { class: "hint", "Legate reads this from the Cursor CLI. If that fails, copy the used percentage from your Cursor dashboard." }
                 div { class: "cursor-reading-fields",
                     label {
                         span { "Used" }

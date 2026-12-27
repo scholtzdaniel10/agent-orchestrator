@@ -17,6 +17,15 @@ pub struct OnceOutput {
     pub output: String,
 }
 
+/// What to do next in a program driven by [`run_typed`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Typed {
+    Wait,
+    Type(&'static str),
+    /// Everything needed has been printed: stop the program.
+    Done,
+}
+
 /// Runs `command` in `cwd` inside a PTY with the app's own environment, waits up to `timeout`
 /// for it to exit, and returns its output. Blocking: call it from a blocking task.
 pub fn run_once(
@@ -24,6 +33,18 @@ pub fn run_once(
     args: &[String],
     cwd: &str,
     timeout: Duration,
+) -> Result<OnceOutput, PtyError> {
+    run_typed(command, args, cwd, timeout, |_, _| Typed::Wait)
+}
+
+/// [`run_once`] for a program that has to be typed into. `next` gets the text printed so far and
+/// how long nothing new was printed. Blocking.
+pub fn run_typed(
+    command: &str,
+    args: &[String],
+    cwd: &str,
+    timeout: Duration,
+    mut next: impl FnMut(&str, Duration) -> Typed,
 ) -> Result<OnceOutput, PtyError> {
     let mut cmd = CommandBuilder::new(command);
     for arg in args {
@@ -63,9 +84,11 @@ pub fn run_once(
     let started = Instant::now();
     let mut bytes = Vec::new();
     let mut answered = 0;
+    let mut printed_at = Instant::now();
     let exit_code = loop {
         while let Ok(chunk) = received.try_recv() {
             bytes.extend(chunk);
+            printed_at = Instant::now();
         }
         // ConPTY asks where the cursor is (ESC[6n) and holds the program until a terminal
         // answers. Answer each ask once.
@@ -78,6 +101,19 @@ pub fn run_once(
         match child.try_wait() {
             Ok(Some(status)) => break Some(status.exit_code()),
             Ok(None) if started.elapsed() < timeout => {
+                let text = plain_text(&String::from_utf8_lossy(&bytes));
+                match next(&text, printed_at.elapsed()) {
+                    Typed::Wait => {}
+                    Typed::Type(keys) => {
+                        let _ = writer.write_all(keys.as_bytes());
+                        let _ = writer.flush();
+                        printed_at = Instant::now();
+                    }
+                    Typed::Done => {
+                        let _ = child.kill();
+                        break None;
+                    }
+                }
                 std::thread::sleep(Duration::from_millis(50));
             }
             _ => {
@@ -157,6 +193,34 @@ mod tests {
             plain_text("\u{1b}[?25l\u{1b}]0;title\u{7}Opening session x\r\n\u{1b}[0m"),
             "Opening session x"
         );
+    }
+
+    #[test]
+    fn types_into_a_program_and_stops_it_when_done() {
+        let (command, enter) = if cfg!(windows) {
+            ("cmd.exe", "echo typed-%OS%\r")
+        } else {
+            ("sh", "echo typed-$((1+1))\n")
+        };
+        let wanted = if cfg!(windows) {
+            "typed-Windows_NT"
+        } else {
+            "typed-2"
+        };
+        let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+        let mut sent = false;
+        let out = run_typed(command, &[], &cwd, Duration::from_secs(20), |text, _| {
+            if !sent && !text.is_empty() {
+                sent = true;
+                Typed::Type(enter)
+            } else if text.contains(wanted) {
+                Typed::Done
+            } else {
+                Typed::Wait
+            }
+        })
+        .unwrap();
+        assert!(out.output.contains(wanted), "{:?}", out.output);
     }
 
     #[test]

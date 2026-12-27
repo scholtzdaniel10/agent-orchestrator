@@ -1,6 +1,16 @@
 //! Agent tabs in the middle of the window. Port of `agent-tabs.ts`.
 
-use legate_core::{JobRecord, JobStatus, StepTool};
+use legate_core::{JobRecord, JobStatus, ProviderId, StepTool, plan_of};
+
+/// A worker's name, with the plan it spends when that is another one: Grok runs on Cursor's.
+pub fn worker_name(id: ProviderId) -> String {
+    let plan = plan_of(id);
+    if plan == id {
+        id.as_str().into()
+    } else {
+        format!("{} on the {} plan", id.as_str(), plan.as_str())
+    }
+}
 
 pub fn step_word(tool: StepTool) -> &'static str {
     match tool {

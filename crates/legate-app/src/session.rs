@@ -350,6 +350,7 @@ pub(crate) struct World {
     pub worktrees_dir: PathBuf,
     pub sight: Rc<Cell<WindowSight>>,
     pub usage_last: Rc<Cell<Option<i64>>>,
+    pub cursor_last: Rc<Cell<Option<i64>>>,
     pub usage_flight: Rc<RefCell<Option<Flight>>>,
     pub sign_in: Rc<RefCell<std::collections::HashSet<String>>>,
     pub skill_reports: Rc<RefCell<Vec<SkillFolderReport>>>,
@@ -1004,6 +1005,9 @@ async fn boot(
     let usage_events = events.clone();
     let usage_sight = Rc::clone(&sight);
     let usage_stamp = Rc::clone(&usage_last);
+    let cursor_last = Rc::new(Cell::new(None));
+    let usage_cursor_last = Rc::clone(&cursor_last);
+    let usage_cursor = Arc::clone(&cursor);
     let usage_flight_timer = Rc::clone(&usage_flight);
     let usage_data = data_dir.clone();
     tokio::task::spawn_local(async move {
@@ -1014,6 +1018,8 @@ async fn boot(
             store: usage_store,
             claude: usage_claude,
             codex: usage_codex,
+            cursor: usage_cursor,
+            cursor_last: usage_cursor_last,
             events: usage_events,
             sight: usage_sight,
             usage_last: usage_stamp,
@@ -1085,6 +1091,7 @@ async fn boot(
         worktrees_dir,
         sight,
         usage_last,
+        cursor_last,
         usage_flight,
         sign_in,
         skill_reports,
@@ -1298,12 +1305,17 @@ pub(crate) fn publish_plans(world: &World) {
     let _ = world.events.send(AppEvent::Plans(plans));
 }
 
+/// How often Legate asks Cursor unasked: its allowance is monthly, and each ask starts the CLI.
+const CURSOR_USAGE_GAP_MS: i64 = 15 * 60_000;
+
 struct UsageBits {
     orch: Rc<Orchestrator>,
     settings: Rc<RefCell<legate_core::Settings>>,
     store: Rc<Store>,
     claude: Arc<ClaudeAdapter>,
     codex: Arc<CodexAdapter>,
+    cursor: Arc<CursorAdapter>,
+    cursor_last: Rc<Cell<Option<i64>>>,
     events: broadcast::Sender<AppEvent>,
     sight: Rc<Cell<WindowSight>>,
     usage_last: Rc<Cell<Option<i64>>>,
@@ -1341,6 +1353,8 @@ impl UsageBits {
             store: Rc::clone(&self.store),
             claude: Arc::clone(&self.claude),
             codex: Arc::clone(&self.codex),
+            cursor: Arc::clone(&self.cursor),
+            cursor_last: Rc::clone(&self.cursor_last),
             events: self.events.clone(),
             sight: Rc::clone(&self.sight),
             usage_last: Rc::clone(&self.usage_last),
@@ -1350,6 +1364,48 @@ impl UsageBits {
     }
 
     async fn probe(&self, trigger: UsageTrigger) -> crate::options::UsageOutcome {
+        let (others, cursor) = tokio::join!(self.probe_others(trigger), self.probe_cursor(trigger));
+        if others.ok { cursor } else { others }
+    }
+
+    /// Cursor's reading has its own age: a Claude job reports only Claude's.
+    async fn probe_cursor(&self, trigger: UsageTrigger) -> crate::options::UsageOutcome {
+        let ready = self
+            .orch
+            .workers()
+            .iter()
+            .any(|worker| worker.id == ProviderId::Cursor && worker.available);
+        let off = self
+            .settings
+            .borrow()
+            .prefs()
+            .off_plans
+            .contains(&ProviderId::Cursor);
+        let last = usage_at(&self.store, ProviderId::Cursor).max(self.cursor_last.get());
+        let now = system_now_ms();
+        let recent = !matches!(trigger, UsageTrigger::Manual)
+            && last.is_some_and(|last| now - last < CURSOR_USAGE_GAP_MS);
+        if off || !ready || recent || !usage_check_due(trigger, now, last, self.sight.get()) {
+            return crate::options::UsageOutcome::success();
+        }
+        self.cursor_last.set(Some(now));
+        let bin = self.cursor.resolved_bin();
+        let dir = self.data_dir.join("usage-probe").join("cursor");
+        let read = tokio::task::spawn_blocking(move || crate::cursor_usage::read(&bin, &dir))
+            .await
+            .unwrap_or_else(|err| Err(err.to_string()));
+        match read {
+            Ok(window) => {
+                save_usage(&self.store, "cursor", &[window]);
+                let plans = plan_list(&self.orch, &self.settings.borrow(), &self.store);
+                let _ = self.events.send(AppEvent::Plans(plans));
+                crate::options::UsageOutcome::success()
+            }
+            Err(err) => crate::options::UsageOutcome::failure(err),
+        }
+    }
+
+    async fn probe_others(&self, trigger: UsageTrigger) -> crate::options::UsageOutcome {
         let automatic = !matches!(trigger, UsageTrigger::Manual);
         let prefs = self.settings.borrow().prefs();
         let signed_in = |id: ProviderId| {
@@ -1444,6 +1500,8 @@ impl World {
             store: Rc::clone(&self.store),
             claude: Arc::clone(&self.claude),
             codex: Arc::clone(&self.codex),
+            cursor: Arc::clone(&self.cursor),
+            cursor_last: Rc::clone(&self.cursor_last),
             events: self.events.clone(),
             sight: Rc::clone(&self.sight),
             usage_last: Rc::clone(&self.usage_last),

@@ -85,7 +85,7 @@ When a job uses a computer, you watch its screen here. Take over at any time; if
 
 ![Usage: remaining allowance on each plan you already pay for](docs/usage.png)
 
-What is left on each plan and when it resets. Each plan has an on/off switch, and a resting plan has **Wake now**. Codex reports no quota through its CLI, so Legate says "Usage unknown" instead of guessing.
+What is left on each plan and when it resets. Each plan has an on/off switch, and a resting plan has **Wake now**. Codex reports no quota through its CLI, so Legate says "Usage unknown" instead of guessing. Cursor's is read from the Cursor CLI's own `/usage` screen, which sends no prompt.
 
 ### Settings
 

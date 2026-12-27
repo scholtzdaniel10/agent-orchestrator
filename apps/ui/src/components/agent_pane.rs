@@ -8,7 +8,7 @@ use super::bot_avatar::{BotAvatar, BotName, BotState, error_text};
 use super::rich_text::RichText;
 use crate::api;
 use crate::logic::agent_deck::is_live;
-use crate::logic::agent_tabs::{agent_status_label, status_name, step_word};
+use crate::logic::agent_tabs::{agent_status_label, status_name, step_word, worker_name};
 use crate::logic::job_steps::edited_files_summary;
 use crate::state::use_store;
 
@@ -56,11 +56,11 @@ struct Head {
 fn head_of(job: &JobRecord) -> Head {
     let mut meta = vec![
         job.provider
-            .map_or("waiting for a worker", |id| id.as_str()),
-        job.job_type.as_str(),
-        job.access.map_or("read", JobAccess::as_str),
+            .map_or_else(|| "waiting for a worker".into(), worker_name),
+        job.job_type.as_str().into(),
+        job.access.map_or("read", JobAccess::as_str).into(),
     ];
-    meta.extend(job.model.as_deref());
+    meta.extend(job.model.clone());
     Head {
         title: job
             .title
@@ -237,7 +237,7 @@ pub fn AgentPane(
 /// The conversation between the Lead and one agent: the task, then what the agent did and said.
 #[component]
 fn AgentLog(id: String, tile: bool) -> Element {
-    let store = use_store();
+    let mut store = use_store();
     let job_id = id.clone();
     let job = use_memo(move || {
         let jobs = store.jobs.read();
@@ -263,6 +263,10 @@ fn AgentLog(id: String, tile: bool) -> Element {
     let who = job.provider.map_or("agent", |id| id.as_str());
     let steps = job.steps.as_deref().unwrap_or(&[]);
     let edits = edited_files_summary(job).filter(|_| !live);
+    let change = job
+        .change
+        .clone()
+        .filter(|id| store.changes.read().iter().any(|change| &change.id == id));
 
     rsx! {
         div {
@@ -270,7 +274,7 @@ fn AgentLog(id: String, tile: bool) -> Element {
             class: "agent-pane-log",
             onscroll: move |_| stick_to.set(near_bottom(&log_scroll)),
             div { class: "agent-turn is-lead",
-                span { class: "agent-turn-who", "Lead" }
+                span { class: "agent-turn-who", if job.lead_message.is_some() { "Lead" } else { "You" } }
                 p { class: "agent-pane-prompt", "{job.prompt}" }
             }
             div { class: "agent-turn is-worker",
@@ -318,8 +322,17 @@ fn AgentLog(id: String, tile: bool) -> Element {
                         span { class: "stat-add", "+{edits.added}" }
                         " "
                         span { class: "stat-del", "−{edits.removed}" }
-                        if job.change.is_some() {
-                            " · pick its worktree in the sidebar to review it"
+                        if let Some(change) = change {
+                            button {
+                                class: "btn btn-quiet btn-compact",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    store.selected_change.set(Some(change.clone()));
+                                    store.drawer_tab.set("changes".into());
+                                    store.drawer_open.set(true);
+                                },
+                                "Review change"
+                            }
                         }
                     }
                 }

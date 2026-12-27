@@ -318,10 +318,8 @@ impl ChatSync {
             tracing::error!("chat sync: {err}");
             return Outcome::Skipped;
         }
-        let messages = keep_failed_turn(
-            &self.store.messages(&row.id).unwrap_or_default(),
-            &session.messages,
-        );
+        let stored = self.store.messages(&row.id).unwrap_or_default();
+        let messages = keep_failed_turn(&stored, &keep_ids(&stored, &session.messages));
         if let Err(err) = self.store.replace_messages(&row.id, &messages) {
             tracing::error!("chat sync: {err}");
             return Outcome::Skipped;
@@ -418,7 +416,41 @@ fn read_session(kind: Kind, path: &Path) -> Option<External> {
     }
 }
 
-/// A stable chat id for a mirrored session (chat ids are at most 64 characters).
+/// The session's messages under the ids Legate already gave them. Jobs point at the reply that
+/// started them, so a reply that comes back under the CLI's own id would lose its jobs. Turns are
+/// paired by their prompt, in order; what only Legate knows about a reply is kept too.
+fn keep_ids(stored: &[LeadMessage], session: &[LeadMessage]) -> Vec<LeadMessage> {
+    let mut messages = session.to_vec();
+    let mut from = 0;
+    let mut at = 0;
+    while at < messages.len() {
+        let prompt = &messages[at];
+        let found = stored[from..].iter().position(|old| {
+            old.role == LeadRole::User
+                && prompt.role == LeadRole::User
+                && old.text.trim() == prompt.text.trim()
+        });
+        let Some(found) = found.map(|index| from + index) else {
+            at += 1;
+            continue;
+        };
+        messages[at].id = stored[found].id.clone();
+        from = found + 1;
+        at += 1;
+        if let (Some(old), Some(reply)) = (stored.get(from), messages.get_mut(at))
+            && old.role == LeadRole::Lead
+            && reply.role == LeadRole::Lead
+        {
+            reply.id = old.id.clone();
+            reply.kind = reply.kind.or(old.kind);
+            reply.proposal = reply.proposal.take().or_else(|| old.proposal.clone());
+            from += 1;
+            at += 1;
+        }
+    }
+    messages
+}
+
 /// The session's messages, plus Legate's own failed reply when it is the chat's last word. A
 /// turn that ended in an error (a usage limit, a crash) is never written to the session file,
 /// so mirroring the file again used to drop it, and the chat looked as if nothing had come
@@ -444,6 +476,7 @@ fn keep_failed_turn(stored: &[LeadMessage], session: &[LeadMessage]) -> Vec<Lead
     messages
 }
 
+/// A stable chat id for a mirrored session (chat ids are at most 64 characters).
 fn chat_id_for(provider: &str, session_id: &str) -> String {
     let id = format!("{provider}-{session_id}");
     id.chars().take(64).collect()
@@ -795,6 +828,48 @@ mod tests {
             session,
             "only failures are kept"
         );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_reply_keeps_the_id_its_jobs_point_at() {
+        let root = temp_root("ids");
+        let project = r"C:\work\app";
+        write_session(&root, project, "cli", &[("Hello", "Hi")]);
+        let (sync, store) = sync_for(project, &root);
+        let chat = sync.tick().await.remove(0);
+        // Legate runs a turn in the mirrored chat; its reply starts jobs.
+        let reply = LeadMessage {
+            id: "legate-reply".into(),
+            text: "Starting two agents".into(),
+            ..store.messages(&chat).unwrap()[1].clone()
+        };
+        let prompt = LeadMessage {
+            id: "legate-prompt".into(),
+            text: "Spawn agents".into(),
+            ..store.messages(&chat).unwrap()[0].clone()
+        };
+        store.save_message(&chat, 2, &prompt).unwrap();
+        store.save_message(&chat, 3, &reply).unwrap();
+        let ids = || -> Vec<String> {
+            let messages = store.messages(&chat).unwrap();
+            messages.into_iter().map(|message| message.id).collect()
+        };
+        let mut turns = vec![
+            ("Hello", "Hi"),
+            ("Spawn agents", "Starting two agents, longer"),
+        ];
+        write_session(&root, project, "cli", &turns);
+        assert_eq!(sync.tick().await.len(), 1);
+        assert_eq!(ids(), ["u0", "a0", "legate-prompt", "legate-reply"]);
+        // A later turn typed elsewhere, with a prompt used before, does not take them.
+        turns.push(("Spawn agents", "Again, with more words"));
+        write_session(&root, project, "cli", &turns);
+        assert_eq!(sync.tick().await.len(), 1);
+        assert_eq!(
+            ids(),
+            ["u0", "a0", "legate-prompt", "legate-reply", "u2", "a2"]
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

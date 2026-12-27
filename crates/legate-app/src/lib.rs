@@ -12,6 +12,7 @@ mod actions;
 mod attachments;
 mod chat_sync;
 mod context;
+mod cursor_usage;
 mod debounce;
 mod error;
 mod event;

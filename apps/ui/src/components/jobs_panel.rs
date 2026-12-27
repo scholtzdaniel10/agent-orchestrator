@@ -284,6 +284,7 @@ fn job_row(
     };
     let status = job_status_name(job.status);
     let prompt = job.prompt.clone();
+    let title = job.title.clone().unwrap_or_else(|| prompt.clone());
     let id = job.id.clone();
     let step_title = if job.status == JobStatus::Running {
         crate::logic::job_steps::latest_step_title(&job)
@@ -346,7 +347,7 @@ fn job_row(
                 } else {
                     span { class: "job-avatar-slot", aria_hidden: "true" }
                 }
-                span { class: "job-title", title: "{prompt}", "{prompt}" }
+                span { class: "job-title", title: "{prompt}", "{title}" }
                 span { class: "status status-{status}",
                     span { class: "status-dot", aria_hidden: "true" }
                     "{status}"
@@ -850,6 +851,9 @@ fn meta_parts(job: &JobRecord) -> Vec<MetaPart> {
     }
     if job.routine.is_some() {
         parts.push(MetaPart::Text("routine"));
+    }
+    if let Some(id) = job.provider {
+        parts.push(MetaPart::Owned(crate::logic::agent_tabs::worker_name(id)));
     }
     if let Some(mark) = access_mark(job) {
         parts.push(MetaPart::Text(mark));

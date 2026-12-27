@@ -62,7 +62,7 @@ pub use host::{
     CloseWait, ExistsFn, LaunchFn, PtyHost, PtyHostOptions, Subscription, TerminalChunk, fixed_cwd,
 };
 pub use launch::{ChatFn, Launch, LaunchOpts, OpenOptions, ShellOptions, chat_fn, setup_launch};
-pub use once::{OnceOutput, run_once};
+pub use once::{OnceOutput, Typed, run_once, run_typed};
 pub use process::{KillTree, PtyProcess, QueuedPty, SpawnOpts, SpawnPty, spawn_pty};
 pub use schedule::Scheduler;
 

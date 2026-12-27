@@ -530,7 +530,8 @@ pub fn SettingsPage(
                                                         button {
                                                             class: "btn btn-quiet btn-compact",
                                                             r#type: "button",
-                                                            disabled: entry.active,
+                                                            disabled: projects.len() < 2,
+                                                            title: if projects.len() < 2 { "This is your only project. Add another one first." } else { "" },
                                                             onclick: move |_| on_remove_project.call(path.clone()),
                                                             "Remove"
                                                         }

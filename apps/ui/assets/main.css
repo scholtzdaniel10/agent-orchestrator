@@ -2569,7 +2569,6 @@ input:not([type='checkbox']):not([type='radio']) {
   flex: 0 1 auto;
   flex-direction: column;
   gap: 0;
-  max-height: 40%;
   min-height: 120px;
   overflow: hidden;
 }

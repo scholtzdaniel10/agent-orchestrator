@@ -18,7 +18,7 @@ use super::rich_text::RichText;
 use super::sidebar_menu::{MenuEntry, SidebarMenu};
 use super::star::{RayBurst, Star};
 use crate::api;
-use crate::logic::agent_tabs::status_name;
+use crate::logic::agent_tabs::{status_name, worker_name};
 use crate::logic::job_steps::{edited_files_summary, latest_step_title};
 use crate::logic::lead_pick::LeadPick;
 use crate::logic::lead_queue::{self, Queued, QueuedImage};
@@ -1528,7 +1528,7 @@ fn delegated_card(job: JobRecord, on_show_job: Callback<String>) -> Element {
                     }
                 }
                 span { class: "lead-job-plan",
-                    if let Some(provider) = provider { "{provider.as_str()}" } else { "waiting for a worker" }
+                    if let Some(provider) = provider { "{worker_name(provider)}" } else { "waiting for a worker" }
                 }
                 span { class: "status status-{status}",
                     span { class: "status-dot", aria_hidden: "true" }

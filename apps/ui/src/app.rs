@@ -554,7 +554,7 @@ pub fn App() -> Element {
                                 on_add: Callback::new(move |_| choose_project(store, layout)),
                                 on_github_clone: Callback::new(move |_| refresh_projects(store, layout)),
                                 on_switch: Callback::new(move |(path, worktree): (String, Option<String>)| switch_project(store, layout, path, worktree)),
-                                on_remove: Callback::new(move |path: String| remove_project(store, path)),
+                                on_remove: Callback::new(move |path: String| remove_project(store, layout, path)),
                                 on_open_chat: Callback::new(move |id: String| open_chat(store, layout, id, None)),
                                 on_new_chat: Callback::new(move |_| reset_chat(store, layout)),
                                 on_rename_chat: Callback::new(move |(id, title): (String, String)| rename_chat(id, title)),
@@ -821,7 +821,7 @@ pub fn App() -> Element {
                             windows.set(next);
                             theme::apply_window_spacing(next, &mut WebStore, &mut WebRoot);
                         }),
-                        on_remove_project: Callback::new(move |path: String| remove_project(store, path)),
+                        on_remove_project: Callback::new(move |path: String| remove_project(store, layout, path)),
                         on_open_setup: Callback::new(move |_| {
                             settings_open.set(false);
                             setup_intro.set(true);
@@ -1101,18 +1101,7 @@ fn TabBody(
             on_open_terminal: Callback::new(move |provider: ProviderId| {
                 open_terminal(store, provider.as_str().into(), store.primary.read().clone(), None);
             }),
-            on_show_job: Callback::new(move |id: String| {
-                let nonce = js_sys::Date::now() as i64;
-                if !solo {
-                    // In the middle, beside the Lead, so its chat stays in view.
-                    store.show_agent.set(Some((id, nonce)));
-                    return;
-                }
-                store.selected_job.set(Some(id.clone()));
-                store.show_job.set(Some((id, nonce)));
-                store.drawer_tab.set("jobs".into());
-                store.drawer_open.set(true);
-            }),
+            on_show_job: Callback::new(move |id: String| reveal_job(store, id, solo)),
             on_run_plan: Callback::new(move |(id, jobs): (String, Vec<legate_core::ProposedJob>)| {
                 spawn(async move {
                     let _ = api::run_lead_proposal(&id, Some(&jobs)).await;
@@ -1126,7 +1115,10 @@ fn TabBody(
             is_repo: project.as_ref().is_some_and(|item| item.is_repo),
             selected_job_id: store.selected_job.read().clone(),
             show_job: store.show_job.read().clone(),
-            on_select_job: Callback::new(move |id: Option<String>| store.selected_job.set(id)),
+            on_select_job: Callback::new(move |id: Option<String>| match id {
+                Some(id) => reveal_job(store, id, solo),
+                None => store.selected_job.set(None),
+            }),
             on_job: Callback::new(|_| {}),
             on_view_change: Callback::new(move |id: String| {
                 if !can_select_primary(store, Some(&id)) {
@@ -1152,11 +1144,7 @@ fn TabBody(
             }),
         } },
         "screens" => rsx! { ScreensPanel {
-            on_show_job: Callback::new(move |id: String| {
-                store.selected_job.set(Some(id.clone()));
-                store.show_job.set(Some((id, js_sys::Date::now() as i64)));
-                store.drawer_tab.set("jobs".into());
-            }),
+            on_show_job: Callback::new(move |id: String| reveal_job(store, id, solo)),
         } },
         "routines" => rsx! { Routines {
             project: project.map(|item| item.path).unwrap_or_default(),
@@ -1205,11 +1193,7 @@ fn TabBody(
                 store.primary.set(Some(id));
                 store.drawer_tab.set("changes".into());
             }),
-            on_show_job: Callback::new(move |id: String| {
-                store.selected_job.set(Some(id.clone()));
-                store.show_job.set(Some((id, js_sys::Date::now() as i64)));
-                store.drawer_tab.set("jobs".into());
-            }),
+            on_show_job: Callback::new(move |id: String| reveal_job(store, id, solo)),
         } },
         _ => rsx! { p { class: "hint", "{tab}" } },
     }
@@ -1839,28 +1823,62 @@ fn switch_project(
     }
     let generation = begin_project_switch(store, layout);
     spawn(async move {
-        let result = api::switch_project(&path).await;
-        if (store.project_request)() != generation {
-            return;
-        }
-        match result {
-            Ok(info) => {
-                adopt(store, layout, info).await;
-                if (store.project_request)() == generation && worktree.is_some() {
-                    store.primary.set(worktree.clone());
-                    store.selected.set(vec![worktree]);
-                }
-            }
-            Err(text) => {
-                store.error.set(Some(text));
-                store.project_switching.set(false);
-            }
+        if finish_switch(store, layout, generation, &path).await && worktree.is_some() {
+            store.primary.set(worktree.clone());
+            store.selected.set(vec![worktree]);
         }
     });
 }
 
-fn remove_project(mut store: Store, path: String) {
+/// Opens `path` after `begin_project_switch`. False when it failed or a newer switch took over.
+async fn finish_switch(
+    mut store: Store,
+    layout: Signal<LayoutState>,
+    generation: u64,
+    path: &str,
+) -> bool {
+    let result = api::switch_project(path).await;
+    if (store.project_request)() != generation {
+        return false;
+    }
+    match result {
+        Ok(info) => {
+            adopt(store, layout, info).await;
+            (store.project_request)() == generation
+        }
+        Err(text) => {
+            store.error.set(Some(text));
+            store.project_switching.set(false);
+            false
+        }
+    }
+}
+
+/// Takes a project off the list. The open one makes way for another project first.
+fn remove_project(mut store: Store, layout: Signal<LayoutState>, path: String) {
+    let next = {
+        let projects = store.projects.peek();
+        let open = projects.iter().any(|item| item.active && item.path == path);
+        if open {
+            let Some(other) = projects.iter().find(|item| item.path != path) else {
+                return;
+            };
+            Some(other.path.clone())
+        } else {
+            None
+        }
+    };
+    if next.is_some() && (*store.project_switching.peek() || !state::confirm_discard_editor(store))
+    {
+        return;
+    }
+    let next = next.map(|next| (next, begin_project_switch(store, layout)));
     spawn(async move {
+        if let Some((next, generation)) = next
+            && !finish_switch(store, layout, generation, &next).await
+        {
+            return;
+        }
         if let Err(text) = api::remove_project(&path).await {
             store.error.set(Some(text));
             return;
@@ -2049,6 +2067,24 @@ fn open_search_hit(mut store: Store, layout: Signal<LayoutState>, hit: legate_co
         store.show_job.set(Some((id, state::now_ms())));
         open_tab(layout, store, DrawerTab::Jobs);
     });
+}
+
+/// Shows a job's whole conversation in the middle, so the panel it was picked from stays in view.
+/// A panel in its own window has no middle, and jobs sent to both plans are compared in Jobs.
+fn reveal_job(mut store: Store, id: String, solo: bool) {
+    let nonce = js_sys::Date::now() as i64;
+    let compared = {
+        let jobs = store.jobs.peek();
+        jobs.iter().any(|job| job.id == id && job.group.is_some())
+    };
+    if !solo && !compared {
+        store.show_agent.set(Some((id, nonce)));
+        return;
+    }
+    store.selected_job.set(Some(id.clone()));
+    store.show_job.set(Some((id, nonce)));
+    store.drawer_tab.set("jobs".into());
+    store.drawer_open.set(true);
 }
 
 fn reset_chat(mut store: Store, layout: Signal<LayoutState>) {
