@@ -21,7 +21,7 @@ use crate::components::{
     SourceControlPanel, Star, TabIcon, TerminalWindow, UsageMeter, WindowBar, WindowControls,
     Workers, drag_window,
 };
-use crate::logic::agent_tabs::agent_jobs;
+use crate::logic::agent_deck;
 use crate::logic::flow_events::FlowEvent;
 use crate::logic::inbox::{self, Target};
 use crate::logic::layout::{
@@ -29,6 +29,7 @@ use crate::logic::layout::{
     SizeKey, Viewport,
 };
 use crate::logic::layout_presets::{self, LayoutPreset};
+use crate::logic::lead_pick::LeadPick;
 use crate::logic::setup_seen::{self, SeenStorage};
 use crate::logic::theme::{self, ThemeId, ThemeRoot, ThemeStorage, ThemeTarget, WindowSpacing};
 use crate::logic::update_check;
@@ -69,7 +70,16 @@ pub fn App() -> Element {
     // CLI updates the last check found, for the badge on Settings.
     let updates_newer = use_signal(|| saved_update_check().newer);
     let mut initial_ids = use_signal(|| None::<Vec<String>>);
-    let mut closed_agents = use_signal(Vec::<String>::new);
+    // Worked out once per change, and equal results redraw nothing: agents print all the time.
+    let deck = use_memo(move || {
+        let chat: Vec<String> = store
+            .messages
+            .read()
+            .iter()
+            .map(|message| message.id.clone())
+            .collect();
+        agent_deck::deck(&store.jobs.read(), &chat, &store.deck_memory.read())
+    });
     if !applied() {
         applied.set(true);
         let saved = layout.read().clone();
@@ -156,16 +166,47 @@ pub fn App() -> Element {
     let plans = store.plans.read().clone();
     let chats = store.chats.read().clone();
     let messages = store.messages.read().clone();
-    let frame = layout.read().clone();
+    let deck = deck();
+    let visible_terminals: Vec<TerminalInfo> = terminals
+        .iter()
+        .filter(|info| !(info.provider == TerminalProvider::Shell && info.change.is_none()))
+        .cloned()
+        .collect();
+    let stage_empty = visible_terminals.is_empty() && deck.panes.is_empty();
+    let mut frame = layout.read().clone();
+    let docks = docks_of(&frame);
+    let inspector_tab = active_in(&frame, &docks, DockId::Right).unwrap_or(frame.drawer_tab);
+    let pick = *store.lead_pick.read();
+    let first_ask = pick.asks(stage_empty);
+    let asking = first_ask || (*store.lead_repick.read() && stage_empty);
+    // Until a Lead is picked the window is the projects and the map, unless the person opens
+    // the panel themselves.
+    if owns_workspace
+        && inspector_tab == DrawerTab::Lead
+        && (first_ask || pick == LeadPick::Loading)
+        && !*store.lead_opened.read()
+    {
+        frame.drawer_open = false;
+    } else if *store.booted.read()
+        && frame.drawer_open
+        && inspector_tab == DrawerTab::Lead
+        && !*store.lead_opened.peek()
+    {
+        // It has been on screen, so closing the last terminal must not take the chat away.
+        store.lead_opened.set(true);
+    }
     let flags = LayoutFlags {
         sidebar_shown: frame.sidebar_shown,
         drawer_open: frame.drawer_open,
     };
     let view = viewport();
-    let displayed = layout::clamp_sizes(frame.sizes, view, flags);
+    let mut displayed = layout::clamp_sizes(frame.sizes, view, flags);
     let overlay = layout::drawer_overlays(displayed, view, flags);
-    let docks = docks_of(&frame);
-    let inspector_tab = active_in(&frame, &docks, DockId::Right).unwrap_or(frame.drawer_tab);
+    let lead_side = flags.drawer_open && inspector_tab == DrawerTab::Lead && !overlay;
+    if lead_side {
+        let split = !stage_empty || store.open_file.read().is_some();
+        displayed.drawer = layout::lead_width(frame.lead_width, split, displayed, view, flags);
+    }
     let folder = project
         .as_ref()
         .map(|item| folder_name(&item.path))
@@ -210,12 +251,6 @@ pub fn App() -> Element {
     let current_preset = layout_presets::preset_of(&layout.read());
     let drop_over = rail_drag().filter(|drag| drag.moved).map(|drag| drag.over);
     let switching_project = *store.project_switching.read();
-    let agents = agent_jobs(&jobs, &[], &closed_agents.read());
-    let visible_terminals: Vec<TerminalInfo> = terminals
-        .iter()
-        .filter(|info| !(info.provider == TerminalProvider::Shell && info.change.is_none()))
-        .cloned()
-        .collect();
     let pane = PaneLayoutId::parse(&store.pane_layout.read()).unwrap_or(frame.pane_layout);
     let app_class = app_class(flags, overlay && flags.drawer_open);
     let crab = theme() == ThemeId::Crabd && crate::api::in_desktop();
@@ -257,7 +292,11 @@ pub fn App() -> Element {
     }
 
     let sidebar_max = layout::max_size(SizeKey::Sidebar, displayed, view, flags);
-    let drawer_max = layout::max_size(SizeKey::Drawer, displayed, view, flags);
+    let drawer_max = if lead_side {
+        layout::max_lead_width(displayed, view, flags)
+    } else {
+        layout::max_size(SizeKey::Drawer, displayed, view, flags)
+    };
 
     let screens_waiting = crate::logic::screens::waiting_for_person(&store.screens.read());
     let screens_open = crate::logic::screens::open_count(&store.screens.read());
@@ -606,17 +645,11 @@ pub fn App() -> Element {
                                 write_layout(layout, store, saved);
                             }),
                             on_terminal: Callback::new(move |info: TerminalInfo| remember_terminal(store, info)),
-                            agent_jobs: agents,
+                            deck: deck.clone(),
+                            asking: asking,
+                            on_lead_picked: Callback::new(move |_| open_tab(layout, store, DrawerTab::Lead)),
                             inbox: inbox.len(),
                             on_inbox: Some(Callback::new(move |_| jump_inbox(layout, store))),
-                            focus_agent: None,
-                            on_close_agent: Some(Callback::new(move |id: String| {
-                                closed_agents.with_mut(|list| {
-                                    if !list.iter().any(|item| item == &id) {
-                                        list.push(id.clone());
-                                    }
-                                });
-                            })),
                         }
                     }
                     SideDock { dock: DockId::Bottom, on_move: Callback::new(move |at: (DrawerTab, f64, f64)| move_menu.set(Some(at))), frame: frame.clone(), docks: docks.clone(), jobs_badge: (running + queued) as i64, change_badge: changes.len() as i64, lead_busy: lead_busy, popped: store.popped_panels.read().clone(), on_open: Callback::new(move |tab: DrawerTab| open_tab(layout, store, tab)), on_resize: Callback::new(move |value: i64| resize_dock(layout, store, DockId::Bottom, value)), on_reset: Callback::new(move |_| reset_dock(layout, store, DockId::Bottom)) }
@@ -630,8 +663,20 @@ pub fn App() -> Element {
                         max: drawer_max,
                         label: "Panel width".to_string(),
                         invert: true,
-                        on_change: Callback::new(move |value: i64| resize_bar(layout, store, SizeKey::Drawer, value)),
-                        on_reset: Callback::new(move |_| reset_bar(layout, store, SizeKey::Drawer)),
+                        on_change: Callback::new(move |value: i64| {
+                            if lead_side {
+                                resize_lead(layout, store, Some(value));
+                            } else {
+                                resize_bar(layout, store, SizeKey::Drawer, value);
+                            }
+                        }),
+                        on_reset: Callback::new(move |_| {
+                            if lead_side {
+                                resize_lead(layout, store, None);
+                            } else {
+                                reset_bar(layout, store, SizeKey::Drawer);
+                            }
+                        }),
                     }
                     aside { class: "drawer", aria_label: "Panel",
                         div { class: "inspector-heading",
@@ -1057,8 +1102,13 @@ fn TabBody(
                 open_terminal(store, provider.as_str().into(), store.primary.read().clone(), None);
             }),
             on_show_job: Callback::new(move |id: String| {
-                store.selected_job.set(Some(id.clone()));
                 let nonce = js_sys::Date::now() as i64;
+                if !solo {
+                    // In the middle, beside the Lead, so its chat stays in view.
+                    store.show_agent.set(Some((id, nonce)));
+                    return;
+                }
+                store.selected_job.set(Some(id.clone()));
                 store.show_job.set(Some((id, nonce)));
                 store.drawer_tab.set("jobs".into());
                 store.drawer_open.set(true);
@@ -1392,7 +1442,10 @@ fn write_layout(mut layout: Signal<LayoutState>, mut store: Store, mut next: Lay
     layout.set(next);
 }
 
-fn open_tab(layout: Signal<LayoutState>, store: Store, tab: DrawerTab) {
+fn open_tab(layout: Signal<LayoutState>, mut store: Store, tab: DrawerTab) {
+    if tab == DrawerTab::Lead {
+        store.lead_opened.set(true);
+    }
     let current = layout.read().clone();
     let docks = docks_of(&current);
     let mut next = current;
@@ -1414,6 +1467,13 @@ fn resize_bar(layout: Signal<LayoutState>, store: Store, key: SizeKey, value: i6
         SizeKey::Sidebar => next.sizes.sidebar = value,
         SizeKey::Drawer => next.sizes.drawer = value,
     }
+    write_layout(layout, store, next);
+}
+
+/// Keeps the Lead panel at a width the person chose; `None` hands it back to Legate.
+fn resize_lead(layout: Signal<LayoutState>, store: Store, width: Option<i64>) {
+    let mut next = layout.read().clone();
+    next.lead_width = width;
     write_layout(layout, store, next);
 }
 
@@ -1488,7 +1548,11 @@ fn meter_plans(plans: &[legate_core::PlanStatus]) -> Vec<legate_core::PlanStatus
         .collect()
 }
 
-fn plan_bar_label(plan: &legate_core::PlanStatus, now: i64, shows: UsageShows) -> (String, bool) {
+pub(crate) fn plan_bar_label(
+    plan: &legate_core::PlanStatus,
+    now: i64,
+    shows: UsageShows,
+) -> (String, bool) {
     let name = plan.id.as_str();
     if plan.problem == Some(PlanProblem::Off) {
         return (format!("{name} off"), false);
@@ -1822,6 +1886,7 @@ async fn adopt(mut store: Store, layout: Signal<LayoutState>, info: ProjectInfo)
     let saved = crate::logic::project_workspace::read::<
         crate::logic::project_workspace::ProjectWorkspace,
     >(&info.path, "workspace");
+    state::load_lead(store, &info.path).await;
     store.project.set(Some(info));
     store.error.set(None);
     store.projects.set(projects.unwrap_or_default());

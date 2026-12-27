@@ -391,7 +391,7 @@ pub fn SettingsPage(
                                 }
                             }
                             if id == "agents" || needle_hits(&needle, "Lead runs on", "lead plan") {
-                                Row { label: "Lead runs on".to_string(), help: "The plan that answers in the Lead tab.".to_string(),
+                                Row { label: "Lead runs on".to_string(), help: "The Lead for projects where you have not picked one.".to_string(),
                                     FieldSelect {
                                         class: "settings-select".to_string(),
                                         aria_label: "Lead runs on".to_string(),

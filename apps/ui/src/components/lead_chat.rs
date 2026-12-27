@@ -18,7 +18,9 @@ use super::rich_text::RichText;
 use super::sidebar_menu::{MenuEntry, SidebarMenu};
 use super::star::{RayBurst, Star};
 use crate::api;
+use crate::logic::agent_tabs::status_name;
 use crate::logic::job_steps::{edited_files_summary, latest_step_title};
+use crate::logic::lead_pick::LeadPick;
 use crate::logic::lead_queue::{self, Queued, QueuedImage};
 use crate::logic::slash;
 use crate::state::{self, use_store};
@@ -129,7 +131,7 @@ pub fn LeadChat(
             let choice_ref = choice_ref.clone();
             let plan_ticket = load_ticket.clone();
             spawn(async move {
-                match api::get_lead_plan().await {
+                match api::lead_choice().await {
                     Ok(plan) => {
                         if plan_ticket.get() != ticket || (picked.get() && !fresh) {
                             return;
@@ -435,7 +437,11 @@ pub fn LeadChat(
                                     let choice_ref = choice_ref.clone();
                                     spawn(async move {
                                         let plan = if value == "auto" { None } else { ProviderId::parse(&value) };
-                                        if let Err(err) = api::set_lead_plan(plan).await
+                                        let saved = api::set_project_lead(plan).await;
+                                        if saved.is_ok() {
+                                            store.lead_pick.set(LeadPick::Picked(plan));
+                                        }
+                                        if let Err(err) = saved
                                             && choice_ref.borrow().as_str() == value
                                         {
                                             *choice_ref.borrow_mut() = previous.clone();
@@ -1494,7 +1500,7 @@ fn approval_card(
 
 fn delegated_card(job: JobRecord, on_show_job: Callback<String>) -> Element {
     let label = format!(
-        "Show job: {}",
+        "Show conversation: {}",
         job.prompt.chars().take(60).collect::<String>()
     );
     let step_title = latest_step_title(&job);
@@ -1615,15 +1621,6 @@ fn job_avatar(status: JobStatus) -> BotState {
         JobStatus::Failed => BotState::Error,
         JobStatus::Queued => BotState::Resting,
         JobStatus::Done => BotState::Idle,
-    }
-}
-
-fn status_name(status: JobStatus) -> &'static str {
-    match status {
-        JobStatus::Queued => "queued",
-        JobStatus::Running => "running",
-        JobStatus::Done => "done",
-        JobStatus::Failed => "failed",
     }
 }
 

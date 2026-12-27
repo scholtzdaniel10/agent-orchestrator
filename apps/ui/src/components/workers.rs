@@ -1,29 +1,32 @@
 //! Centre of the window: terminal tabs, panes, a live agent, or a review.
 
 use dioxus::prelude::*;
-use legate_core::{ChangeSet, JobRecord, JobStatus, LeadStatus, ProviderId, TerminalInfo};
+use legate_core::{ChangeSet, LeadStatus, ProviderId, TerminalInfo};
 
 use crate::api;
 use crate::app::ResizeHandle;
-use crate::components::agent_pane::AgentPane;
+use crate::components::agent_pane::{AgentPane, agent_avatar};
+use crate::components::agent_strip::AgentStrip;
 use crate::components::files_panel::FilePreview;
+use crate::components::lead_start::{LeadStart, lead_name};
 use crate::components::plan_review::PlanReview;
 use crate::components::review_pane::ReviewPane;
 use crate::components::terminal_pane::{PanePlacement, TerminalPane};
 use crate::components::terminal_tabs::{AgentTab, AgentTabs, FileTab, ReviewTab, TerminalTabs};
 use crate::components::wreath::Wreath;
-use crate::logic::agent_tabs::{agent_status_label, agent_tab_label};
+use crate::logic::agent_deck::{AgentCard, Deck, is_live, job_in, seat_of};
 use crate::logic::field_agents::field_agents;
 use crate::logic::layout::{
     self, LayoutState, PaneLayoutId, PaneSizes, assign_tab_to_pane, drop_missing_terminals,
     empty_pane_for_terminal, fill_panes, pane_count, place_new_terminal, place_terminal_in_pane,
     resolved_pane_layout, seat_unplaced,
 };
+use crate::logic::lead_pick::LeadPick;
 use crate::logic::terminal_bus::TerminalBus;
 use crate::logic::worktree_label::{
     NamedChange, terminal_display_title, terminals_in_sidebar_order,
 };
-use crate::state::{confirm_discard_editor, use_store};
+use crate::state::{confirm_discard_editor, fold_agent, use_store};
 use crate::xterm;
 
 const AGENTS: [ProviderId; 4] = [
@@ -49,13 +52,15 @@ pub fn Workers(
     on_pane_sizes: Callback<(PaneLayoutId, Option<PaneSizes>)>,
     on_pane_layout: Callback<PaneLayoutId>,
     on_terminal: Callback<TerminalInfo>,
-    agent_jobs: Vec<JobRecord>,
+    /// The Lead's agents: the ones in panes share the grid with the terminals.
+    deck: Deck,
+    /// Ask who leads this project instead of offering terminals.
+    asking: bool,
+    on_lead_picked: Callback,
     /// How many things wait on the person; Orbit's black hole shows them.
     #[props(default)]
     inbox: usize,
     #[props(default)] on_inbox: Option<Callback>,
-    focus_agent: Option<(String, i64)>,
-    on_close_agent: Option<Callback<String>>,
 ) -> Element {
     let mut slots = use_signal(|| {
         crate::logic::project_workspace::read::<Vec<Option<String>>>(&project, "panes")
@@ -109,7 +114,7 @@ pub fn Workers(
         crate::logic::project_workspace::write(&pane_project, "panes", &slots());
         crate::logic::project_workspace::write(&pane_project, "focused-pane", &focused());
     });
-    if let Some((id, nonce)) = focus_agent.clone()
+    if let Some((id, nonce)) = store.show_agent.read().clone()
         && seen_agent() != Some(nonce)
     {
         seen_agent.set(Some(nonce));
@@ -182,7 +187,13 @@ pub fn Workers(
         .cloned()
         .collect();
     let visible = terminals_in_sidebar_order(&filtered, &named, |info| info.change.as_deref());
-    let visible_ids: Vec<String> = visible.iter().map(|info| info.id.clone()).collect();
+    // Agents take panes after the terminals, so the pane buttons, dividers and tabs move both.
+    let visible_ids: Vec<String> = visible
+        .iter()
+        .map(|info| info.id.clone())
+        .chain(deck.panes.iter().map(|card| seat_of(&card.id)))
+        .collect();
+    let stage_empty = visible_ids.is_empty();
     let selection_key = selected_worktrees
         .iter()
         .map(|id| id.clone().unwrap_or_default())
@@ -217,11 +228,7 @@ pub fn Workers(
         slots.set(live.clone());
     }
     let slots_now = live;
-    let agent_view = viewing
-        .read()
-        .as_ref()
-        .and_then(|id| agent_jobs.iter().find(|job| &job.id == id))
-        .cloned();
+    let agent_view = viewing.read().clone();
     let review_change = selected_worktree.as_ref().and_then(|id| {
         changes
             .iter()
@@ -236,7 +243,7 @@ pub fn Workers(
         && agent_view.is_none()
         && file_view.is_none()
         && plan_view.is_none()
-        && !visible.is_empty();
+        && !stage_empty;
     // Fit after the browser has applied the new terminal grid tracks.
     use_effect(use_reactive(
         (&cols, &rows, &stage_shown),
@@ -245,6 +252,9 @@ pub fn Workers(
                 return;
             }
             for id in slots.peek().iter().flatten() {
+                if job_in(id).is_some() {
+                    continue;
+                }
                 if let Ok(cells) = xterm::fit(id) {
                     let id = id.clone();
                     spawn(async move {
@@ -264,6 +274,23 @@ pub fn Workers(
     let error = open_error.read().clone();
     let busy = opening();
     let known = initial_terminal_ids.clone();
+    let took_over = Callback::new(move |(job, info): (String, TerminalInfo)| {
+        fold_agent(store, job, true);
+        on_select_worktree.call(info.change.clone());
+        on_terminal.call(info.clone());
+        viewing.set(None);
+        focus_id.set(Some(info.id));
+        focus_tick.set(focus_tick() + 1);
+    });
+    let lead_streaming = store
+        .messages
+        .read()
+        .iter()
+        .any(|message| message.status == LeadStatus::Streaming);
+    let lead_now = match *store.lead_pick.read() {
+        LeadPick::Picked(plan) if !lead_streaming => Some(lead_name(plan)),
+        _ => None,
+    };
 
     rsx! {
         div { class: "workers",
@@ -335,32 +362,34 @@ pub fn Workers(
                         }),
                     }
                 }),
-                agents: if agent_jobs.is_empty() {
+                agents: if deck.panes.is_empty() {
                     None
                 } else {
                     Some(AgentTabs {
-                        items: agent_jobs.iter().map(|job| AgentTab {
-                            id: job.id.clone(),
-                            label: agent_tab_label(job),
-                            status: agent_status_label(job).to_string(),
-                            provider: job.provider,
-                            avatar: agent_avatar(job.status),
+                        items: deck.panes.iter().map(|card| AgentTab {
+                            id: card.id.clone(),
+                            label: card.title.clone(),
+                            status: card.label.to_string(),
+                            provider: card.provider,
+                            avatar: agent_avatar(card.status),
                         }).collect(),
-                        active: agent_view.as_ref().map(|job| job.id.clone()),
+                        active: agent_view.clone().or_else(|| job_in(&tab_active).map(str::to_string)),
                         on_select: Callback::new(move |id: String| {
                             reviewing.set(None);
                             file_on.set(false);
                             plan_on.set(false);
-                            let current = viewing.read().clone();
-                            viewing.set(if current.as_deref() == Some(id.as_str()) { None } else { Some(id) });
+                            viewing.set(None);
+                            // Seats it in the focused pane, the way a terminal's tab does.
+                            let seat = seat_of(&id);
+                            let next = assign_tab_to_pane(&slots.peek(), focused(), &seat);
+                            slots.set(next);
+                            focus_id.set(Some(seat));
                         }),
                         on_close: Callback::new(move |id: String| {
                             if viewing.read().as_deref() == Some(id.as_str()) {
                                 viewing.set(None);
                             }
-                            if let Some(close) = on_close_agent {
-                                close.call(id);
-                            }
+                            fold_agent(store, id, true);
                         }),
                     })
                 },
@@ -384,7 +413,7 @@ pub fn Workers(
             }
             div {
                 class: if reviewing_on || agent_view.is_some() || file_view.is_some() || plan_view.is_some() { "workers-stage is-hidden" } else { "workers-stage" },
-                if visible.is_empty() {
+                if stage_empty {
                     div { class: "workspace-empty",
                         AsciiField { backdrop: false, inbox: inbox }
                         if let Some(go) = on_inbox.filter(|_| inbox > 0) {
@@ -397,8 +426,24 @@ pub fn Workers(
                             }
                         }
                         div { class: "campaign-seal", aria_hidden: "true", Wreath { size: 72 } }
+                        if asking {
+                            LeadStart { on_picked: on_lead_picked }
+                        } else {
                         h2 { class: "campaign-title", "Assemble your agents." }
-                        p { class: "workspace-empty-copy", "Choose an agent to begin, or open Lead to plan your next task." }
+                        p { class: "workspace-empty-copy", "Tell the Lead what to build and its agents open here, or start one yourself." }
+                        if let Some(name) = lead_now {
+                            p { class: "lead-now",
+                                "Lead: "
+                                strong { "{name}" }
+                                button {
+                                    r#type: "button",
+                                    class: "btn btn-quiet btn-compact",
+                                    aria_label: "Change the Lead",
+                                    onclick: move |_| store.lead_repick.set(true),
+                                    "Change"
+                                }
+                            }
+                        }
                         div { class: "workspace-empty-actions",
                             for id in AGENTS {
                                 button {
@@ -422,6 +467,7 @@ pub fn Workers(
                                     "+ {worker_label(id)}"
                                 }
                             }
+                        }
                         }
                     }
                 } else {
@@ -520,32 +566,46 @@ pub fn Workers(
                                 }
                             }
                         }
+                        for card in deck.panes.clone() {
+                            {
+                                let seat = seat_of(&card.id);
+                                let place = slots_now.iter().position(|slot| slot.as_deref() == Some(seat.as_str()));
+                                rsx! {
+                                    if let Some(place) = place {
+                                        AgentPane {
+                                            key: "{card.id}",
+                                            id: card.id.clone(),
+                                            seat: Some(place),
+                                            focused: place as i64 == focused(),
+                                            on_activate: Callback::new(move |_| {
+                                                focused.set(place as i64);
+                                                focus_id.set(Some(seat.clone()));
+                                            }),
+                                            on_expand: {
+                                                let id = card.id.clone();
+                                                Callback::new(move |_| viewing.set(Some(id.clone())))
+                                            },
+                                            on_take_over: took_over,
+                                            on_close: {
+                                                let id = card.id.clone();
+                                                Callback::new(move |_| fold_agent(store, id.clone(), true))
+                                            },
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         {pane_handles(shown, true, &cols, layout_state, on_pane_sizes)}
                         {pane_handles(shown, false, &rows, layout_state, on_pane_sizes)}
                     }
                 }
             }
-            if let Some(job) = agent_view.clone() {
+            // A list, so another job's view starts fresh.
+            for id in agent_view.clone() {
                 AgentPane {
-                    key: "{job.id}",
-                    job: job.clone(),
-                    on_take_over: Callback::new(move |id: String| {
-                        spawn(async move {
-                            match api::take_over_job(&id, 100.0, 30.0).await {
-                                Ok(info) => {
-                                    on_select_worktree.call(info.change.clone());
-                                    on_terminal.call(info.clone());
-                                    viewing.set(None);
-                                    if let Some(close) = on_close_agent {
-                                        close.call(id);
-                                    }
-                                    focus_id.set(Some(info.id));
-                                    focus_tick.set(focus_tick() + 1);
-                                }
-                                Err(text) => open_error.set(Some(text)),
-                            }
-                        });
-                    }),
+                    key: "{id}",
+                    id: id.clone(),
+                    on_take_over: took_over,
                     on_close: Callback::new(move |_| viewing.set(None)),
                 }
             }
@@ -577,6 +637,25 @@ pub fn Workers(
                         on_close: Callback::new(move |_| reviewing.set(None)),
                         on_done: Callback::new(move |_| reviewing.set(None)),
                     }
+                }
+            }
+            if !deck.strips.is_empty() {
+                AgentStrip {
+                    cards: deck.strips.clone(),
+                    active: agent_view.clone(),
+                    on_open: Callback::new(move |card: AgentCard| {
+                        reviewing.set(None);
+                        file_on.set(false);
+                        plan_on.set(false);
+                        if is_live(card.status) {
+                            viewing.set(None);
+                            fold_agent(store, card.id, false);
+                        } else if viewing.peek().as_deref() == Some(card.id.as_str()) {
+                            viewing.set(None);
+                        } else {
+                            viewing.set(Some(card.id));
+                        }
+                    }),
                 }
             }
         }
@@ -689,15 +768,6 @@ fn worker_label(id: ProviderId) -> &'static str {
         ProviderId::Codex => "Codex",
         ProviderId::Grok => "Grok",
         ProviderId::Cursor | ProviderId::Local => "Cursor",
-    }
-}
-
-fn agent_avatar(status: JobStatus) -> crate::components::BotState {
-    match status {
-        JobStatus::Running => crate::components::BotState::Working,
-        JobStatus::Failed => crate::components::BotState::Error,
-        JobStatus::Queued => crate::components::BotState::Resting,
-        JobStatus::Done => crate::components::BotState::Idle,
     }
 }
 

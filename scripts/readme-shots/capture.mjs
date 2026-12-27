@@ -939,6 +939,8 @@ index 1111111..2222222 100644
         return true;
       case "get_lead_mode":
         return null;
+      case "get_project_lead":
+        return "auto";
       case "get_lead_plan":
         return null;
       case "get_lead_access":

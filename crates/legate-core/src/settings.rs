@@ -254,6 +254,38 @@ impl Settings {
         self.persist()
     }
 
+    /// The Lead picked for one project. `None`: nobody has picked yet. `Some(None)`: Auto.
+    pub fn project_lead(&self, project: &str) -> Option<Option<ProviderId>> {
+        match self.data.get("projectLeads")?.get(project)?.as_str()? {
+            "auto" => Some(None),
+            id => ProviderId::parse(id).map(Some),
+        }
+    }
+
+    pub fn set_project_lead(
+        &mut self,
+        project: &str,
+        plan: Option<ProviderId>,
+    ) -> Result<(), SettingsError> {
+        let mut leads = self
+            .data
+            .get("projectLeads")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let value = plan.map_or("auto", |plan| plan.as_str());
+        leads.insert(project.to_string(), Value::String(value.to_string()));
+        self.data
+            .insert("projectLeads".to_string(), Value::Object(leads));
+        self.persist()
+    }
+
+    /// Who leads this project: its own pick, else the default from Settings.
+    pub fn lead_for(&self, project: &str) -> Option<ProviderId> {
+        self.project_lead(project)
+            .unwrap_or_else(|| self.lead_plan())
+    }
+
     pub fn lead_access(&self) -> JobAccess {
         self.data
             .get("leadAccess")
@@ -798,6 +830,27 @@ mod tests {
         );
         settings.set_lead_effort(ProviderId::Claude, None).unwrap();
         assert_eq!(Settings::open(&path).lead_effort(ProviderId::Claude), None);
+    }
+
+    #[test]
+    fn a_project_keeps_its_own_lead_and_others_follow_the_default() {
+        let temp = Temp::new();
+        let path = temp.file();
+        let mut settings = Settings::open(&path);
+        settings.set_lead_plan(Some(ProviderId::Codex)).unwrap();
+        assert_eq!(settings.project_lead("C:/a"), None);
+        assert_eq!(settings.lead_for("C:/a"), Some(ProviderId::Codex));
+
+        settings
+            .set_project_lead("C:/a", Some(ProviderId::Claude))
+            .unwrap();
+        settings.set_project_lead("C:/b", None).unwrap();
+        let saved = Settings::open(&path);
+        assert_eq!(saved.lead_for("C:/a"), Some(ProviderId::Claude));
+        // Auto is a pick too: it does not fall back to the default.
+        assert_eq!(saved.project_lead("C:/b"), Some(None));
+        assert_eq!(saved.lead_for("C:/b"), None);
+        assert_eq!(saved.lead_for("C:/c"), Some(ProviderId::Codex));
     }
 
     #[test]

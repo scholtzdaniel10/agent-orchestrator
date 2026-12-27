@@ -11,6 +11,9 @@ use legate_core::{
 use wasm_bindgen_futures::spawn_local;
 
 use crate::api::{self, LeadUpdate, TerminalData, TerminalUpdate};
+use crate::logic::agent_deck::DeckMemory;
+use crate::logic::lead_pick::LeadPick;
+use crate::logic::project_workspace;
 use crate::logic::terminal_bus::{TerminalBus, create_terminal_bus};
 use crate::wire::{Goal, GoalStatus};
 
@@ -54,6 +57,16 @@ pub struct Store {
     pub show_job: Signal<Option<(String, i64)>>,
     pub selected_change: Signal<Option<String>>,
     pub settings_nonce: Signal<i64>,
+    /// The Lead picked for this project, if anyone has.
+    pub lead_pick: Signal<LeadPick>,
+    /// The person asked to change the Lead on the start screen.
+    pub lead_repick: Signal<bool>,
+    /// The person opened the Lead panel without picking first; it stays open.
+    pub lead_opened: Signal<bool>,
+    /// Which of the Lead's agents are folded or cleared.
+    pub deck_memory: Signal<DeckMemory>,
+    /// An agent to show in full in the middle: its job id, and a nonce so asking again works.
+    pub show_agent: Signal<Option<(String, i64)>>,
     pub booted: Signal<bool>,
     pub project_request: Signal<u64>,
     pub project_switching: Signal<bool>,
@@ -119,6 +132,11 @@ pub fn provide_store() -> Store {
         show_job: use_signal(|| None),
         selected_change: use_signal(|| None),
         settings_nonce: use_signal(|| 0),
+        lead_pick: use_signal(LeadPick::default),
+        lead_repick: use_signal(|| false),
+        lead_opened: use_signal(|| false),
+        deck_memory: use_signal(DeckMemory::default),
+        show_agent: use_signal(|| None),
         booted: use_signal(|| false),
         project_request: use_signal(|| 0),
         project_switching: use_signal(|| false),
@@ -168,7 +186,53 @@ pub fn boot(store: Store) {
     });
 }
 
+/// Reads what a newly opened project remembers: its Lead, and the agents folded away.
+pub async fn load_lead(mut store: Store, project: &str) {
+    store
+        .deck_memory
+        .set(project_workspace::read(project, "agent-deck").unwrap_or_default());
+    store.lead_repick.set(false);
+    store.lead_opened.set(false);
+    // If the answer never comes, show the panel as usual instead of asking.
+    let pick = match api::get_project_lead().await {
+        Ok(answer) => LeadPick::from_answer(answer.as_deref()),
+        Err(_) => LeadPick::Picked(None),
+    };
+    store.lead_pick.set(pick);
+    store.settings_nonce.with_mut(|nonce| *nonce += 1);
+}
+
+/// Folds, unfolds or clears agents, and remembers it for the project.
+pub fn edit_deck(mut store: Store, change: impl FnOnce(&mut DeckMemory)) {
+    let mut next = store.deck_memory.peek().clone();
+    change(&mut next);
+    {
+        let jobs = store.jobs.peek();
+        let known = |id: &String| jobs.iter().any(|job| &job.id == id);
+        next.folded.retain(known);
+        next.cleared.retain(known);
+    }
+    if let Some(project) = store.project.peek().as_ref() {
+        project_workspace::write(&project.path, "agent-deck", &next);
+    }
+    store.deck_memory.set(next);
+}
+
+pub fn fold_agent(store: Store, id: String, fold: bool) {
+    edit_deck(store, |memory| {
+        memory.folded.retain(|item| item != &id);
+        if fold {
+            memory.folded.push(id);
+        }
+    });
+}
+
 async fn load(mut store: Store) {
+    // First: the start screen depends on it, and the lists below can take a while.
+    if let Ok(info) = api::get_project().await {
+        load_lead(store, &info.path).await;
+        store.project.set(Some(info));
+    }
     if let Ok(list) = api::list_jobs().await {
         store.jobs.set(list);
     }
@@ -191,9 +255,6 @@ async fn load(mut store: Store) {
     }
     if let Ok(list) = api::list_projects().await {
         store.projects.set(list);
-    }
-    if let Ok(info) = api::get_project().await {
-        store.project.set(Some(info));
     }
     if let Ok(list) = api::list_lead_chats().await {
         store.chats.set(list);

@@ -943,6 +943,27 @@ pub async fn set_lead_plan(
 }
 
 #[tauri::command]
+pub async fn get_project_lead(shell: State<'_, Shell>) -> Result<Option<String>, String> {
+    shell
+        .backend()?
+        .get_project_lead()
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn set_project_lead(
+    shell: State<'_, Shell>,
+    plan: Option<ProviderId>,
+) -> Result<(), String> {
+    shell
+        .backend()?
+        .set_project_lead(plan)
+        .await
+        .map_err(err_string)
+}
+
+#[tauri::command]
 pub async fn get_lead_model(
     shell: State<'_, Shell>,
     provider: ProviderId,

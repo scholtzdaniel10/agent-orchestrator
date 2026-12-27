@@ -139,7 +139,11 @@ Rail destinations use 7px corners, search and buttons 6px, branch/count chips 4p
 
 **Empty stage.** A gold campaign seal and serif campaign heading sit above readable, narrow supporting copy and the task action. Empty content receives 32px padding and 14px gaps.
 
-**Motion.** The workspace adds no decorative animation. Global reduced-motion rules reduce animations/transitions to .01ms, run animations once and force automatic scrolling. The select chevron additionally disables its transition. Dragging disables transitions. Preserve these accommodations.
+**Start screen.** A project with no Lead picked and nothing open shows only the projects and the map, and asks for a Lead. Picking one opens the Lead panel at half the width; it takes a third once terminals or agents are open. A width the person drags always wins, and double-clicking the divider hands it back.
+
+**Agent panes.** The Lead's agents share the pane grid with the terminals, so the Panes buttons, dividers and tabs control both. Each pane has Take over, Stop, full view and fold. When a batch is done its panes fold into the strip, where a click opens the conversation between the Lead and that agent.
+
+**Motion.** Motion only says what changed: agents arrive from the Lead's side (180ms), chips settle into the strip (140ms), and a line runs along the top of a working pane. It moves opacity and transform only, never layout. Nothing waits for an animation. Global reduced-motion rules reduce animations/transitions to .01ms, run animations once and force automatic scrolling. The select chevron additionally disables its transition. Dragging disables transitions. Preserve these accommodations.
 
 ## Do's and Don'ts
 

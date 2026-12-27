@@ -1,4 +1,5 @@
 mod agent_pane;
+mod agent_strip;
 mod bot_avatar;
 mod changes_tab;
 mod code_editor;
@@ -13,6 +14,7 @@ mod job_steps;
 mod jobs_panel;
 mod lead_chat;
 mod lead_plan;
+mod lead_start;
 mod model_picker;
 mod new_task_dialog;
 mod place_switch;
@@ -40,7 +42,6 @@ mod window_frame;
 mod workers;
 pub mod wreath;
 
-pub use agent_pane::AgentPane;
 pub use bot_avatar::{BotAvatar, BotName, BotState};
 pub use changes_tab::ChangesTab;
 pub use crabd::{CrabdForehead, CrabdLegs, CrabdShape};

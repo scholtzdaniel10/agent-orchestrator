@@ -26,35 +26,14 @@ pub fn agent_status_label(job: &JobRecord) -> &'static str {
     }
 }
 
-pub fn agent_jobs(jobs: &[JobRecord], opened: &[String], closed: &[String]) -> Vec<JobRecord> {
-    let mut shown = Vec::new();
-    let mut seen = Vec::new();
-    for id in opened {
-        let Some(job) = jobs.iter().find(|job| &job.id == id) else {
-            continue;
-        };
-        if closed.iter().any(|closed_id| closed_id == id)
-            || seen.iter().any(|seen_id| seen_id == id)
-        {
-            continue;
-        }
-        shown.push(job.clone());
-        seen.push(id.clone());
+/// A status as the CSS classes spell it.
+pub fn status_name(status: JobStatus) -> &'static str {
+    match status {
+        JobStatus::Queued => "queued",
+        JobStatus::Running => "running",
+        JobStatus::Done => "done",
+        JobStatus::Failed => "failed",
     }
-    for job in jobs {
-        if seen.iter().any(|id| id == &job.id) || closed.iter().any(|id| id == &job.id) {
-            continue;
-        }
-        if job.title.is_none() || job.lead_message.is_none() {
-            continue;
-        }
-        if job.status != JobStatus::Queued && job.status != JobStatus::Running {
-            continue;
-        }
-        shown.push(job.clone());
-        seen.push(job.id.clone());
-    }
-    shown
 }
 
 pub fn agent_tab_label(job: &JobRecord) -> String {
@@ -63,83 +42,43 @@ pub fn agent_tab_label(job: &JobRecord) -> String {
         .unwrap_or_else(|| job.prompt.chars().take(40).collect())
 }
 
+/// A running job for tests.
+#[cfg(test)]
+pub(crate) fn test_job(id: &str) -> JobRecord {
+    JobRecord {
+        id: id.into(),
+        job_type: legate_core::JobType::Refactor,
+        prompt: "Move the queue into its own module and keep the tests green".into(),
+        provider: Some(legate_core::ProviderId::Grok),
+        status: JobStatus::Running,
+        output: String::new(),
+        failed_over: Vec::new(),
+        steps: None,
+        steps_dropped: None,
+        model: None,
+        reason: None,
+        edit: None,
+        access: None,
+        change: None,
+        group: None,
+        lead_message: None,
+        routine: None,
+        title: None,
+        session_id: None,
+        goal: None,
+        base: None,
+        error: None,
+        owner_id: None,
+        heartbeat_at: None,
+        cancel_requested: None,
+        extra: std::collections::BTreeMap::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{agent_jobs, agent_status_label, agent_tab_label, step_word};
-    use legate_core::{JobRecord, JobStatus, JobType, ProviderId, StepTool};
-    use std::collections::BTreeMap;
-
-    fn job(id: &str) -> JobRecord {
-        JobRecord {
-            id: id.into(),
-            job_type: JobType::Refactor,
-            prompt: "Move the queue into its own module and keep the tests green".into(),
-            provider: Some(ProviderId::Grok),
-            status: JobStatus::Running,
-            output: String::new(),
-            failed_over: Vec::new(),
-            steps: None,
-            steps_dropped: None,
-            model: None,
-            reason: None,
-            edit: None,
-            access: None,
-            change: None,
-            group: None,
-            lead_message: None,
-            routine: None,
-            title: None,
-            session_id: None,
-            goal: None,
-            base: None,
-            error: None,
-            owner_id: None,
-            heartbeat_at: None,
-            cancel_requested: None,
-            extra: BTreeMap::new(),
-        }
-    }
-
-    #[test]
-    fn opened_plan_jobs_come_first_and_closed_ones_stay_closed() {
-        let mut a = job("a");
-        a.title = Some("Queue".into());
-        a.lead_message = Some("m1".into());
-        a.status = JobStatus::Done;
-        let mut b = job("b");
-        b.title = Some("Failover".into());
-        b.lead_message = Some("m1".into());
-        let mut c = job("c");
-        c.title = Some("Old".into());
-        c.lead_message = Some("m0".into());
-        c.status = JobStatus::Done;
-        let mut d = job("d");
-        d.lead_message = Some("m2".into());
-        let mut e = job("e");
-        e.title = Some("Hidden".into());
-        e.lead_message = Some("m3".into());
-        e.status = JobStatus::Queued;
-        let jobs = vec![a, b, c, d, e];
-        let ids = |opened: &[&str], closed: &[&str]| -> Vec<String> {
-            agent_jobs(
-                &jobs,
-                &opened
-                    .iter()
-                    .map(|id| (*id).to_string())
-                    .collect::<Vec<_>>(),
-                &closed
-                    .iter()
-                    .map(|id| (*id).to_string())
-                    .collect::<Vec<_>>(),
-            )
-            .into_iter()
-            .map(|item| item.id)
-            .collect()
-        };
-        assert_eq!(ids(&["a"], &[]), vec!["a", "b", "e"]);
-        assert_eq!(ids(&["a", "a", "gone"], &["e"]), vec!["a", "b"]);
-        assert!(ids(&[], &["b", "e"]).is_empty());
-    }
+    use super::{agent_status_label, agent_tab_label, step_word, test_job as job};
+    use legate_core::{JobStatus, StepTool};
 
     #[test]
     fn labels_status_words_and_step_words() {

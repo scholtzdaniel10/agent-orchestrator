@@ -266,6 +266,18 @@ async fn every_screen_opens_and_closes_cleanly() {
     click(ROOT, ".setup-footer button", Some("Skip for now")).await;
     wait_for(ROOT, "Setup to close", || !exists(".setup-screen")).await;
     wait_for(ROOT, "the workspace", || exists(".command-rail")).await;
+    // A clean project shows the projects and the map, and asks who leads it.
+    wait_for(ROOT, "the Lead picker", || exists(".lead-start-choices")).await;
+    assert!(!exists(".drawer"), "the Lead panel waits for the pick");
+    click(ROOT, ".lead-choice[title=\"Lead with Auto\"]", None).await;
+    wait_for(ROOT, "the Lead panel after the pick", || {
+        find(".drawer .inspector-heading h2", Some("Lead")).is_some()
+    })
+    .await;
+    assert!(!exists(".lead-start-choices"), "the picker is done");
+    click(ROOT, "[aria-label=\"Change the Lead\"]", None).await;
+    wait_for(ROOT, "the picker again", || exists(".lead-start-choices")).await;
+    click(ROOT, ".workspace-empty button", Some("Keep Auto")).await;
     close_inspector().await;
     settle().await;
     let baseline = listener_counts();

@@ -450,6 +450,20 @@ pub async fn remove_routine(id: &str) -> Result<(), String> {
 pub async fn run_routine(id: &str) -> Result<JobRecord, String> {
     call("run_routine", &json!({ "id": id })).await
 }
+/// The Lead picked for the open project: "auto", a plan's id, or `None` before the first pick.
+pub async fn get_project_lead() -> Result<Option<String>, String> {
+    call("get_project_lead", &json!({})).await
+}
+/// Who leads the open project: its own pick, else the default from Settings.
+pub async fn lead_choice() -> Result<Option<ProviderId>, String> {
+    match get_project_lead().await? {
+        Some(id) => Ok(ProviderId::parse(&id)),
+        None => get_lead_plan().await,
+    }
+}
+pub async fn set_project_lead(plan: Option<ProviderId>) -> Result<(), String> {
+    call("set_project_lead", &json!({ "plan": plan })).await
+}
 pub async fn get_lead_plan() -> Result<Option<ProviderId>, String> {
     call("get_lead_plan", &json!({})).await
 }

@@ -51,6 +51,8 @@ Windows XP, Frutiger Aero, Dark Aero, Windows 7 and Crabd are experimental. Pick
 
 ### The lead
 
+The first time you open a project you see only your projects and the map, and Legate asks who leads it. The pick is kept per project; change it on the start screen or under **Runs on** in the Lead panel. The Lead then gets half the window, and a third once agents or terminals are open (drag the divider to choose, double-click it to hand that back). Its agents open as panes beside your terminals, so the **Panes** buttons arrange both. Each has **Take over**, **Stop**, full view and fold. When they are all done they fold into a strip; click one to read what the Lead asked and what the agent did.
+
 ![The Lead: a plan of two jobs waiting for Run](docs/lead.png)
 
 Tell the lead what you want. It reads the code and proposes jobs as cards you can edit; in **Manual** nothing starts until you press **Run**. **Auto** runs its plans straight away, and **LEG IT!** also gives editing jobs full access. Paste, drop or pick images into a message. A running reply shows how long it has run and which step it is on. Chats from the Claude app and the Claude Code CLI open here too; a long one asks before you send, because each send makes Claude re-read the whole chat.
@@ -317,7 +319,8 @@ Top-level fields the app reads and writes:
 | `models` | Per-provider model id (`claude`, `codex`, `cursor`, `grok`, `local`) |
 | `leadModels` | Optional lead-only model, separate from the worker model |
 | `leadEfforts` | Optional lead-only effort per plan (Claude's `--effort`, Codex's `model_reasoning_effort`) |
-| `lead` | Lead plan id |
+| `lead` | Default Lead plan id |
+| `projectLeads` | The Lead picked per project folder: a plan id or `auto` |
 | `leadAccess` | `read`, `edit`, or `full` |
 | `skillFolders` | Extra skill directories loaded only into agents Legate starts |
 | `prefs` | See below |

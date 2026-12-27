@@ -1,5 +1,6 @@
 //! Pure helpers ported from `src/renderer/src`. One module per TypeScript file.
 
+pub mod agent_deck;
 pub mod agent_tabs;
 pub mod commit_graph;
 pub mod context_repo;
@@ -14,6 +15,7 @@ pub mod job_steps;
 pub mod large_chat;
 pub mod layout;
 pub mod layout_presets;
+pub mod lead_pick;
 pub mod lead_queue;
 pub mod log_place;
 pub mod new_task;

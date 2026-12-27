@@ -172,7 +172,7 @@ pub(crate) fn stored_trigger(raw: &str) -> Option<Trigger> {
 
 #[async_trait::async_trait(?Send)]
 impl GoalPlanner for LivePlanner {
-    async fn plan(&self, _goal: &Goal, folder: &str, prompt: &str) -> Result<String, String> {
+    async fn plan(&self, goal: &Goal, folder: &str, prompt: &str) -> Result<String, String> {
         let workers: Vec<PlanWorker> = self
             .orch
             .workers()
@@ -182,7 +182,7 @@ impl GoalPlanner for LivePlanner {
                 available: worker.available,
             })
             .collect();
-        let preferred = self.settings.borrow().lead_plan();
+        let preferred = self.settings.borrow().lead_for(&goal.project);
         let provider = workers
             .iter()
             .filter(|worker| worker.available)
@@ -630,6 +630,7 @@ async fn boot(
     let lead_effort_settings = Rc::clone(&settings);
     let lead_command_settings = Rc::clone(&settings);
     let lead_project = project.borrow().clone();
+    let prefer_project = lead_project.clone();
     let lead = Lead::new(LeadOpts {
         adapters: vec![
             adapt_provider(claude.clone()),
@@ -644,7 +645,10 @@ async fn boot(
         dir: lead_dir(&data_dir).to_string_lossy().into_owned(),
         project: Rc::new(move || lead_project.clone()),
         prefer: Some(Rc::new(move || {
-            prefer_settings.borrow().lead_plan().or(env_prefer)
+            prefer_settings
+                .borrow()
+                .lead_for(&prefer_project)
+                .or(env_prefer)
         })),
         now: None,
         model_for: Some(Rc::new(move |id| {

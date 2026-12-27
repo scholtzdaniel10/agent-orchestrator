@@ -725,6 +725,14 @@ impl AppHandle {
         self.invoke(move |world| world.set_lead_plan(plan)).await
     }
 
+    pub async fn get_project_lead(&self) -> Result<Option<String>, AppError> {
+        self.invoke(|world| world.get_project_lead()).await
+    }
+
+    pub async fn set_project_lead(&self, plan: Option<ProviderId>) -> Result<(), AppError> {
+        self.invoke(move |world| world.set_project_lead(plan)).await
+    }
+
     pub async fn get_lead_model(&self, provider: ProviderId) -> Result<Option<String>, AppError> {
         self.invoke(move |world| world.get_lead_model(provider))
             .await

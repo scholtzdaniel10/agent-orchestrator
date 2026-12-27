@@ -228,6 +228,9 @@ pub struct LayoutState {
     pub dock_tabs: SideDocks,
     pub dock_active: DockActive,
     pub dock_sizes: DockSizes,
+    /// The Lead panel's width once the person has dragged it. `None`: Legate picks it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_width: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -292,6 +295,7 @@ pub fn default_layout() -> LayoutState {
             left: None,
         },
         dock_sizes: DEFAULT_DOCK_SIZES,
+        lead_width: None,
     }
 }
 
@@ -474,6 +478,10 @@ pub fn parse_layout(raw: &Value) -> LayoutState {
                 valid_pane_sizes(layout, &sizes).then(|| (key.clone(), sizes))
             })
             .collect(),
+        lead_width: root
+            .get("leadWidth")
+            .and_then(Value::as_i64)
+            .filter(|width| *width >= MIN_DRAWER),
         ..docks_layout(root)
     }
 }
@@ -754,6 +762,31 @@ pub fn clamp_sizes(sizes: LayoutSizes, viewport: Viewport, flags: LayoutFlags) -
     LayoutSizes { sidebar, drawer }
 }
 
+/// The widest the Lead panel may be: whatever the middle does not need.
+pub fn max_lead_width(sizes: LayoutSizes, viewport: Viewport, flags: LayoutFlags) -> i64 {
+    let sidebar = if flags.sidebar_shown {
+        sizes.sidebar
+    } else {
+        0
+    };
+    (round_i64(viewport.width) - sidebar - MIN_WORKERS).max(MIN_DRAWER)
+}
+
+/// How wide the Lead panel is: half the room beside the projects, or a third once the middle
+/// has work to show (`split`). A width the person dragged always wins.
+pub fn lead_width(
+    chosen: Option<i64>,
+    split: bool,
+    sizes: LayoutSizes,
+    viewport: Viewport,
+    flags: LayoutFlags,
+) -> i64 {
+    let max = max_lead_width(sizes, viewport, flags);
+    let room = max + MIN_WORKERS;
+    let auto = (if split { room / 3 } else { room / 2 }).max(DEFAULT_SIZES.drawer);
+    chosen.unwrap_or(auto).clamp(MIN_DRAWER, max)
+}
+
 pub fn max_size(key: SizeKey, sizes: LayoutSizes, viewport: Viewport, flags: LayoutFlags) -> i64 {
     if key == SizeKey::Drawer && flags.drawer_open && flags.sidebar_shown {
         let width = round_i64(viewport.width).max(1);
@@ -1001,9 +1034,10 @@ mod tests {
         PaneSizes, SizeKey, Viewport, assign_tab_to_pane, auto_pane_layout, clamp_sizes,
         default_layout, dock_of, docks_from, drawer_overlays, drop_missing_terminals,
         empty_pane_for_terminal, empty_slots, fill_panes, is_default_tab_order, layout_shortcut,
-        load_layout, max_size, move_pane_split, move_tab, move_tab_to, pane_count, pane_fractions,
-        pane_grid, pane_track_pixels, parse_layout, place_new_terminal, place_terminal_in_pane,
-        resolved_pane_layout, save_layout, seat_unplaced, tab_order_from, tabs_in_order,
+        lead_width, load_layout, max_size, move_pane_split, move_tab, move_tab_to, pane_count,
+        pane_fractions, pane_grid, pane_track_pixels, parse_layout, place_new_terminal,
+        place_terminal_in_pane, resolved_pane_layout, save_layout, seat_unplaced, tab_order_from,
+        tabs_in_order,
     };
     use serde_json::{Value, json};
     use std::collections::BTreeMap;
@@ -1294,6 +1328,18 @@ mod tests {
             [160.0, 160.0]
         );
     }
+    #[test]
+    fn the_lead_gets_half_then_a_third_and_a_dragged_width_wins() {
+        let width = |chosen, split, px| lead_width(chosen, split, DEFAULT_SIZES, view(px), OPEN);
+        assert_eq!(width(None, false, 1840.0), 800);
+        assert_eq!(width(None, true, 1840.0), 533);
+        assert_eq!(width(Some(700), true, 1840.0), 700);
+        // The middle always keeps its room, and the Lead its readable width.
+        assert_eq!(width(Some(5000), false, 1840.0), 1600 - MIN_WORKERS);
+        assert_eq!(width(None, true, 1174.0), DEFAULT_SIZES.drawer);
+        assert_eq!(width(None, false, 700.0), MIN_DRAWER);
+    }
+
     #[test]
     fn clamp_sizes_matches_the_viewport() {
         assert_eq!(clamp_sizes(DEFAULT_SIZES, wide(), OPEN), DEFAULT_SIZES);

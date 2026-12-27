@@ -3652,16 +3652,8 @@ textarea.field {
   }
 }
 
-@container tab-bar (max-width: 480px) {
-  .tab-scroll {
-    min-width: 112px;
-  }
-
-  .tab-actions {
-    flex: 0 1 auto;
-    overflow-x: auto;
-  }
-
+/* The Lead takes half the window, so this is the usual width: names before the plus signs. */
+@container tab-bar (max-width: 660px) {
   .tab-new-plus {
     display: none;
   }
@@ -3672,6 +3664,17 @@ textarea.field {
 
   .pane-layout-picker .pane-pic:not(:has(.pane-pic-auto)) {
     width: 22px;
+  }
+}
+
+@container tab-bar (max-width: 480px) {
+  .tab-scroll {
+    min-width: 112px;
+  }
+
+  .tab-actions {
+    flex: 0 1 auto;
+    overflow-x: auto;
   }
 }
 
@@ -8546,9 +8549,7 @@ label,
 }
 
 .agent-pane-log .agent-pane-prompt {
-  margin-bottom: 8px;
   color: var(--text);
-  font-weight: 600;
   white-space: pre-wrap;
 }
 
@@ -8588,6 +8589,318 @@ label,
 .agent-pane-log .agent-pane-done {
   margin-top: 8px;
   color: var(--muted);
+}
+
+/* The Lead's agents. Each pane and chip carries its plan's colour in --who, drawn from the theme. */
+.agent-pane,
+.agent-chip,
+.lead-choice {
+  --who: var(--accent);
+}
+.by-claude { --who: var(--bot-claude); }
+.by-cursor { --who: var(--bot-cursor); }
+.by-grok { --who: var(--bot-grok); }
+
+.tab-agent {
+  min-width: 116px;
+}
+
+.tab-agent .tab {
+  padding: 0 4px 0 8px;
+}
+
+/* An agent in the pane grid, beside the terminals. */
+.agent-pane.is-tile {
+  position: relative;
+  container: agent-tile / inline-size;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 8px;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--who) 34%, var(--border));
+  border-radius: var(--radius-lg);
+  background: linear-gradient(color-mix(in srgb, var(--who) 9%, transparent), transparent 64px),
+    color-mix(in srgb, var(--bg) 86%, transparent);
+}
+
+.agent-pane.is-tile .agent-pane-head {
+  gap: var(--space-4) var(--space-8);
+}
+
+.agent-pane.is-tile .agent-pane-title {
+  flex: 1 1 150px;
+  gap: var(--space-6);
+}
+
+.agent-pane.is-tile .agent-pane-name {
+  flex: 1;
+}
+
+.agent-pane.is-tile .agent-pane-meta {
+  display: none;
+}
+
+.agent-pane.is-tile .agent-pane-actions {
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.agent-pane.is-tile .agent-pane-log {
+  font-size: 12px;
+}
+
+/* The task can be long; the full view shows all of it. */
+.agent-pane.is-tile .agent-pane-prompt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+@container agent-tile (max-width: 260px) {
+  .agent-pane-title .status {
+    display: none;
+  }
+}
+
+/* A line along the top while the agent works. Moves by transform only, so it costs no layout. */
+.agent-pane.is-working::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 40%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--who), transparent);
+}
+
+.agent-pane {
+  position: relative;
+}
+
+/* Orchid clears the panes for its background art; text needs a quieter ground than a terminal. */
+:root[data-theme='orchid'] .agent-pane.is-tile {
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+
+/* The gold is too pale on Crabd's cream. */
+:root[data-theme='crabd'] :is(.agent-turn, .lead-choice) {
+  --standard: var(--accent);
+}
+
+.agent-turn + .agent-turn {
+  margin-top: 10px;
+}
+
+.agent-turn {
+  padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--who) 55%, var(--border));
+}
+
+.agent-turn.is-lead {
+  border-left-color: var(--standard, var(--muted));
+}
+
+.agent-turn-who {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.agent-turn.is-lead .agent-turn-who {
+  color: var(--standard, var(--muted));
+}
+
+.agent-pane-output .rich-text {
+  white-space: normal;
+}
+
+.agent-strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: 6px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.agent-strip-scroll {
+  display: flex;
+  flex: 1;
+  gap: var(--space-6);
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.agent-chip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  max-width: 340px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--who);
+  border-radius: var(--radius);
+  background: var(--inset);
+  color: var(--text);
+}
+
+.agent-chip:hover,
+.agent-chip.is-selected {
+  border-color: var(--who);
+  background: var(--raised);
+}
+
+.agent-chip-open {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.agent-chip-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-chip-edits,
+.agent-chip-word {
+  flex: none;
+  white-space: nowrap;
+}
+
+.agent-chip-word {
+  color: var(--muted);
+}
+
+.agent-chip-word.is-bad,
+.agent-chip.is-failed .agent-chip-word {
+  color: var(--bad);
+}
+
+/* The start screen: pick who leads this project. */
+.lead-start-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-10);
+  max-width: 780px;
+}
+
+.lead-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  width: 118px;
+  padding: 16px 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--deep);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  cursor: pointer;
+  transition: transform 120ms ease-out, border-color 120ms ease-out;
+}
+
+.lead-choice:hover:not(:disabled),
+.lead-choice:focus-visible {
+  border-color: var(--who);
+  background: linear-gradient(color-mix(in srgb, var(--who) 14%, transparent), transparent), var(--deep);
+  transform: translateY(-2px);
+}
+
+.lead-choice.is-marked {
+  border-color: var(--standard, var(--accent));
+}
+
+.lead-choice.is-off strong,
+.lead-choice.is-off .bot-avatar {
+  opacity: 0.6;
+}
+
+.lead-choice-auto {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  color: var(--standard, var(--accent));
+}
+
+.lead-choice-note {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.lead-now {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: 0;
+  color: var(--muted);
+}
+
+.lead-now strong {
+  color: var(--text);
+}
+
+/* Agents arrive from the Lead's side, one after the other, and settle into the strip when done.
+   Only opacity and transform move, so the terminals beside them never resize or repaint. */
+@media (prefers-reduced-motion: no-preference) {
+  .agent-pane.is-tile {
+    animation: agent-arrive 180ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    animation-delay: calc(var(--seat, 0) * 35ms);
+  }
+
+  .agent-chip {
+    animation: agent-settle 140ms ease-out backwards;
+    animation-delay: calc(var(--seat, 0) * 25ms);
+  }
+
+  .lead-choice {
+    animation: agent-settle 160ms ease-out backwards;
+    animation-delay: calc(var(--seat, 0) * 30ms);
+  }
+
+  .agent-pane.is-working::before {
+    animation: agent-working 1.4s linear infinite;
+  }
+}
+
+@keyframes agent-arrive {
+  from {
+    opacity: 0;
+    transform: translateX(18px) scale(0.985);
+  }
+}
+
+@keyframes agent-settle {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes agent-working {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
 }
 
 /* Sidebar tree: every project is a group with its worktrees under it */

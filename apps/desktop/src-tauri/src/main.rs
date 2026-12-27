@@ -166,6 +166,8 @@ fn main() -> anyhow::Result<()> {
             commands::run_routine,
             commands::get_lead_plan,
             commands::set_lead_plan,
+            commands::get_project_lead,
+            commands::set_project_lead,
             commands::get_lead_model,
             commands::set_lead_model,
             commands::list_efforts,

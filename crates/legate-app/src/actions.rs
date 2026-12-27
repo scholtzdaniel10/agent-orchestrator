@@ -1641,6 +1641,22 @@ impl World {
         }
     }
 
+    /// The Lead picked for the open project: "auto", a plan, or nothing picked yet.
+    pub fn get_project_lead(&self) -> Task<Option<String>> {
+        let pick = self.settings.borrow().project_lead(&self.project.borrow());
+        ready(Ok(pick.map(|plan| {
+            plan.map_or("auto", |plan| plan.as_str()).to_string()
+        })))
+    }
+
+    pub fn set_project_lead(&self, plan: Option<ProviderId>) -> Task<()> {
+        let project = self.project.borrow().clone();
+        match self.settings.borrow_mut().set_project_lead(&project, plan) {
+            Ok(()) => ready(Ok(())),
+            Err(err) => ready(Err(AppError::message(err.to_string()))),
+        }
+    }
+
     pub fn get_lead_model(&self, provider: ProviderId) -> Task<Option<String>> {
         ready(Ok(self.settings.borrow().lead_model(provider)))
     }
